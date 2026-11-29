@@ -63,7 +63,7 @@
     "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/mdast": "^4.0.4",
-    "@types/node": "^26.6.10",
+    "@types/node": "^26.6.11",
     "@types/papaparse": "^5.5.2",
     "@types/react": "^19.3.2",
     "@types/react-dom": "^19.3.0",
