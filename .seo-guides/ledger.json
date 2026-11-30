@@ -206,6 +206,46 @@
       "cta_campaign": "",
       "commit": "d649cd4",
       "notes": "First demand-led article. Finder streak 3, indexing gate 11/14 (79%). Expect 4-8 weeks before impressions."
+    },
+    {
+      "date": "2026-11-30",
+      "action": "new-guide",
+      "demand_led": true,
+      "slug": "markdown-to-pdf",
+      "url": "https://markdownlens.ayushdev.com/markdown-to-pdf",
+      "target_queries": [
+        "markdown to pdf",
+        "convert markdown to pdf",
+        "md to pdf",
+        "markdown to pdf converter",
+        "md to pdf converter",
+        "markdown to pdf online",
+        "markdown to pdf free",
+        "markdown to pdf vscode",
+        "convert markdown to pdf locally",
+        "markdown to pdf pandoc",
+        "md to pdf with mermaid"
+      ],
+      "baseline": {
+        "impressions": 0,
+        "clicks": 0,
+        "position": null,
+        "window_days": 90,
+        "window_end": "2026-11-26",
+        "page": null
+      },
+      "intent_evidence": "Google autocomplete 2026-11-29: 'markdown to pdf' suggests converter, online, free, python, vscode, ilovepdf; 'convert markdown to pdf' suggests vscode, online, mac, command line, pandoc, locally; 'md to pdf' suggests converter, vscode, with mermaid. Web search the same day returns md-to-pdf (npm), WPS online converter, Pandoc, Markdown PDF for VS Code and other libraries; CloudConvert has a dedicated Markdown to PDF page. No page on this site covered Markdown -> PDF; the app's print exporter is lib/export/print-pdf.ts.",
+      "information_gain": "Exports from a local production build measured 2026-11-30: the exact document the app hands to print(), printed by Chrome 158.0.8127.37 (macOS, headless) and read back with pypdf: page sizes, page counts, footers, repeated table headers, links, tags, KaTeX fonts, code-block splitting, 16-column table fitting, seven Mermaid diagram types, web and stored images. Same-criteria comparison with Pandoc, md-to-pdf and VS Code Markdown PDF from their docs (checked 2026-11-29).",
+      "linked_from": [
+        "/markdown-to-word",
+        "/pdf-to-markdown",
+        "/word-to-markdown",
+        "/supported-formats",
+        "/llms.txt"
+      ],
+      "cta_campaign": "",
+      "commit": null,
+      "notes": "Second demand-led article. Finder streak 7, indexing gate 14/17 (82%). The PDF exporter bugs found while measuring (unlabelled black Mermaid boxes, hidden preview exported after import, KaTeX fonts missing, wide tables and long URLs clipped) were fixed before publishing and re-measured. Remaining limits stated on the page: no arrowheads or line-end markers in Mermaid, no bookmarks, no manual page break, 8 pt table floor. Expect 4-8 weeks before impressions."
     }
   ]
 }

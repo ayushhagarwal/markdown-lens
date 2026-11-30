@@ -130,6 +130,11 @@ export const pdfPageConfig = {
   ],
   related: [
     {
+      href: "/markdown-to-pdf",
+      title: "Markdown to PDF converter",
+      description: "Save the edited Markdown as a new PDF and choose the paper size and margins.",
+    },
+    {
       href: "/word-to-markdown",
       title: "Word to Markdown converter",
       description: "Convert .docx headings, lists, links, simple tables, and formatting locally.",
@@ -282,6 +287,11 @@ export const wordPageConfig = {
       href: "/markdown-to-word",
       title: "Markdown to Word converter",
       description: "Export edited Markdown back to .docx with Word heading styles, lists, and tables.",
+    },
+    {
+      href: "/markdown-to-pdf",
+      title: "Markdown to PDF converter",
+      description: "Print the converted Markdown to a PDF with page numbers and your choice of margins.",
     },
     {
       href: "/pdf-to-markdown",

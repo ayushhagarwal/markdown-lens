@@ -76,7 +76,7 @@ Markdown Lens is a free, privacy-first document-to-Markdown workbench. It conver
 - Export Markdown with local assets as a ZIP bundle
 - Create compressed URL-fragment share links without backend storage
 - Back up and restore the complete local workspace
-- Print or save the preview as PDF
+- Print or save the preview as PDF through the browser's print dialog: A4, Letter, or Legal, portrait or landscape, three margin presets, sans or serif, 9-14 pt, optional page numbers (Chrome and Edge 131+) and a new page per top-level heading; rendered Mermaid diagrams keep shapes, colors, and labels but not arrowheads; wide tables shrink to 8 pt, then wrap (https://markdownlens.ayushdev.com/markdown-to-pdf)
 
 ## Privacy
 

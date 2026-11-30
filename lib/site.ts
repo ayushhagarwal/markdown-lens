@@ -75,9 +75,9 @@ export const converterLinks = [
  */
 export const pageModified: Record<string, string> = {
   "": "2026-11-12",
-  "/pdf-to-markdown": "2026-11-12",
-  "/word-to-markdown": "2026-11-20",
-  "/supported-formats": "2026-11-20",
+  "/pdf-to-markdown": "2026-11-30",
+  "/word-to-markdown": "2026-11-30",
+  "/supported-formats": "2026-11-30",
   "/markdown-cheatsheet": "2026-11-12",
   "/pptx-to-markdown": "2026-11-12",
   "/excel-to-markdown": "2026-11-12",
@@ -88,7 +88,8 @@ export const pageModified: Record<string, string> = {
   "/epub-to-markdown": "2026-11-12",
   "/image-to-markdown": "2026-11-12",
   "/zip-to-markdown": "2026-11-12",
-  "/markdown-to-word": "2026-11-20",
+  "/markdown-to-word": "2026-11-30",
+  "/markdown-to-pdf": "2026-11-30",
   "/about": "2026-11-12",
   "/privacy": "2026-11-12",
 };
@@ -104,6 +105,7 @@ export const sitemapPaths = [
   { path: "/supported-formats", priority: 0.9, changeFrequency: "monthly" as const },
   { path: "/markdown-cheatsheet", priority: 0.8, changeFrequency: "monthly" as const },
   { path: "/markdown-to-word", priority: 0.8, changeFrequency: "monthly" as const },
+  { path: "/markdown-to-pdf", priority: 0.8, changeFrequency: "monthly" as const },
   ...converterLinks
     .filter((link) => !["/pdf-to-markdown", "/word-to-markdown"].includes(link.href))
     .map((link) => ({

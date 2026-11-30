@@ -58,6 +58,11 @@ const landingImports = {
     fileLabel: "Choose a Markdown file to export",
     rejectMessage: "Drop a .md file to open it, then export it as Word.",
   },
+  "/markdown-to-pdf": {
+    accept: ".md,.markdown,.txt",
+    fileLabel: "Choose a Markdown file to export",
+    rejectMessage: "Drop a .md file to open it, then save it as a PDF.",
+  },
   "/epub-to-markdown": {
     accept: ".epub",
     fileLabel: "Choose an EPUB file to convert",
