@@ -245,7 +245,7 @@
       ],
       "cta_campaign": "",
       "commit": "f6bab16",
-      "notes": "Second demand-led article. Finder streak 7, indexing gate 14/17 (82%). The PDF exporter bugs found while measuring (unlabelled black Mermaid boxes, hidden preview exported after import, KaTeX fonts missing, wide tables and long URLs clipped) were fixed before publishing and re-measured. Remaining limits stated on the page: no arrowheads or line-end markers in Mermaid, no bookmarks, no manual page break, 8 pt table floor. Expect 4-8 weeks before impressions."
+      "notes": "Second demand-led article. Finder streak 7, indexing gate 14/17 (82%). The PDF exporter bugs found while measuring (unlabelled black Mermaid boxes, hidden preview exported after import, KaTeX fonts missing, wide tables and long URLs clipped) were fixed before publishing and re-measured. Mermaid arrowheads and line-end markers were fixed on 2026-11-30 and the affected rows re-measured the same day. Remaining limits stated on the page: Mermaid end marks dropped in very large diagrams, no bookmarks, no manual page break, 8 pt table floor. Expect 4-8 weeks before impressions."
     }
   ]
 }
