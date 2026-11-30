@@ -1,3 +1,5 @@
+import { clonePreview } from "@/lib/export/diagram-styles";
+
 /**
  * Clones the rendered preview and swaps out parts that do not survive outside the app:
  * task checkboxes become ☐/☑ text (sanitising removes inputs), and screen-reader-only
@@ -5,7 +7,7 @@
  * becomes its TeX source, for targets that cannot load the KaTeX stylesheet.
  */
 export function prepareExportClone(source: HTMLElement, { replaceMath = false } = {}) {
-  const clone = source.cloneNode(true) as HTMLElement;
+  const clone = clonePreview(source);
   replaceUnportableParts(clone, { replaceMath });
   return clone;
 }

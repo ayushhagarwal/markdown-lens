@@ -18,16 +18,18 @@ export type PdfSettings = {
   h1NewPage: boolean;
 };
 
-export const PDF_PAPER_SIZES: readonly { value: PdfPaperSize; label: string; css: string; detail: string }[] = [
-  { value: "a4", label: "A4", css: "A4", detail: "210 × 297 mm" },
-  { value: "letter", label: "Letter", css: "letter", detail: "8.5 × 11 in" },
-  { value: "legal", label: "Legal", css: "legal", detail: "8.5 × 14 in" },
+/** `width` and `height` are the portrait size in millimetres. */
+export const PDF_PAPER_SIZES: readonly { value: PdfPaperSize; label: string; css: string; width: number; height: number; detail: string }[] = [
+  { value: "a4", label: "A4", css: "A4", width: 210, height: 297, detail: "210 × 297 mm" },
+  { value: "letter", label: "Letter", css: "letter", width: 215.9, height: 279.4, detail: "8.5 × 11 in" },
+  { value: "legal", label: "Legal", css: "legal", width: 215.9, height: 355.6, detail: "8.5 × 14 in" },
 ];
 
-export const PDF_MARGINS: readonly { value: PdfMarginPreset; label: string; css: string }[] = [
-  { value: "narrow", label: "Narrow", css: "12.7mm" },
-  { value: "normal", label: "Normal", css: "20mm" },
-  { value: "wide", label: "Wide", css: "25.4mm 31.75mm" },
+/** `side` is the left and right margin in millimetres. */
+export const PDF_MARGINS: readonly { value: PdfMarginPreset; label: string; css: string; side: number }[] = [
+  { value: "narrow", label: "Narrow", css: "12.7mm", side: 12.7 },
+  { value: "normal", label: "Normal", css: "20mm", side: 20 },
+  { value: "wide", label: "Wide", css: "25.4mm 31.75mm", side: 31.75 },
 ];
 
 export const PDF_FONT_SIZES = [9, 10, 11, 12, 13, 14] as const;
@@ -59,6 +61,14 @@ export function normalizePdfSettings(value: unknown): PdfSettings {
     pageNumbers: typeof input.pageNumbers === "boolean" ? input.pageNumbers : DEFAULT_PDF_SETTINGS.pageNumbers,
     h1NewPage: typeof input.h1NewPage === "boolean" ? input.h1NewPage : DEFAULT_PDF_SETTINGS.h1NewPage,
   };
+}
+
+/** Width available to the document between the side margins. */
+export function pdfContentWidthMm(settings: PdfSettings) {
+  const { paperSize, orientation, margin } = normalizePdfSettings(settings);
+  const paper = PDF_PAPER_SIZES.find((size) => size.value === paperSize) ?? PDF_PAPER_SIZES[0];
+  const { side } = PDF_MARGINS.find((preset) => preset.value === margin) ?? PDF_MARGINS[1];
+  return (orientation === "landscape" ? paper.height : paper.width) - 2 * side;
 }
 
 const FONT_STACKS: Record<PdfFontFamily, string> = {
@@ -96,7 +106,7 @@ const printStyles = `
     orphans: 3;
     widows: 3;
   }
-  main { width: 100%; }
+  main { width: 100%; overflow-wrap: break-word; }
   main > :first-child { margin-top: 0; }
   h1, h2, h3, h4, h5, h6 {
     margin: 1.4em 0 0.55em;
@@ -136,6 +146,9 @@ const printStyles = `
   tr, th, td { break-inside: avoid; page-break-inside: avoid; }
   th, td { border: 1px solid #d0d7de; padding: 0.4em 0.65em; text-align: left; vertical-align: top; }
   th { background: #f6f8fa; font-weight: 600; }
+  table[data-fit] a, table[data-fit] code { overflow-wrap: anywhere; }
+  table[data-fit="tight"] th, table[data-fit="tight"] td { padding: 0.3em; }
+  table[data-fit="wrap"] th, table[data-fit="wrap"] td { overflow-wrap: anywhere; padding: 0.3em; }
   code {
     border-radius: 4px;
     background: #eff1f3;
@@ -218,10 +231,53 @@ export function collectDocumentCss(source: Document = document, pattern = /katex
       continue;
     }
     for (const rule of Array.from(cssRules)) {
-      if (pattern.test(rule.cssText)) rules.push(rule.cssText);
+      if (pattern.test(rule.cssText)) rules.push(absoluteCssUrls(rule.cssText, sheet.href ?? source.baseURI));
     }
   }
   return rules.join("\n");
+}
+
+/**
+ * Stylesheet URLs are relative to the stylesheet, but the rules move into a document with a
+ * different base. Same-origin URLs become absolute; other origins are dropped.
+ */
+function absoluteCssUrls(css: string, base: string) {
+  return css.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (match, _quote: string, value: string) => {
+    if (/^data:/i.test(value)) return match;
+    try {
+      const url = new URL(value, base);
+      return url.origin === new URL(base).origin ? `url("${url.href}")` : 'url("data:,")';
+    } catch {
+      return 'url("data:,")';
+    }
+  });
+}
+
+/** Smallest table text used to keep wide tables on the page. */
+export const MIN_TABLE_FONT_PT = 8;
+const PT_PER_PX = 0.75;
+
+/**
+ * Shrinks tables that are wider than their container, in steps down to MIN_TABLE_FONT_PT, then
+ * tightens the cells, then lets words break. Needs a document laid out at the printed content width.
+ */
+export function fitWideTables(root: Document) {
+  const view = root.defaultView;
+  if (!view) return;
+  for (const table of Array.from(root.querySelectorAll("table"))) {
+    const container = table.parentElement;
+    if (!container) continue;
+    const overflows = () => table.offsetWidth > container.clientWidth + 1;
+    if (!overflows()) continue;
+    table.dataset.fit = "links";
+    let size = Number.parseFloat(view.getComputedStyle(table).fontSize) * PT_PER_PX;
+    while (overflows() && size > MIN_TABLE_FONT_PT) {
+      size = Math.max(MIN_TABLE_FONT_PT, size - 0.5);
+      table.style.fontSize = `${size}pt`;
+    }
+    if (overflows()) table.dataset.fit = "tight";
+    if (overflows()) table.dataset.fit = "wrap";
+  }
 }
 
 const PRINT_FRAME_ATTRIBUTE = "data-markdown-lens-print-frame";
@@ -231,7 +287,7 @@ const PRINT_FRAME_ATTRIBUTE = "data-markdown-lens-print-frame";
  * Resolves after the browser's print dialog returns (or immediately in browsers where
  * `print()` does not block). The frame is removed on `afterprint` or before the next print.
  */
-export function printHtmlDocument(html: string, { title }: { title?: string } = {}): Promise<void> {
+export function printHtmlDocument(html: string, { title, contentWidthMm }: { title?: string; contentWidthMm?: number } = {}): Promise<void> {
   document.querySelectorAll(`iframe[${PRINT_FRAME_ATTRIBUTE}]`).forEach((frame) => frame.remove());
 
   return new Promise((resolve, reject) => {
@@ -244,6 +300,9 @@ export function printHtmlDocument(html: string, { title }: { title?: string } = 
     frame.setAttribute("tabindex", "-1");
     frame.title = "Print preview";
     frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;";
+
+    // Lay the hidden frame out at the printed width so wide tables can be measured.
+    if (contentWidthMm) frame.style.width = `${contentWidthMm}mm`;
 
     const remove = () => frame.remove();
     frame.addEventListener(
@@ -258,6 +317,7 @@ export function printHtmlDocument(html: string, { title }: { title?: string } = 
         }
         try {
           await waitForAssets(frameDocument);
+          if (contentWidthMm) fitWideTables(frameDocument);
           frameWindow.addEventListener("afterprint", () => window.setTimeout(remove, 0), { once: true });
           const previousTitle = document.title;
           // Chrome and Safari suggest the PDF file name from the top-level title.
@@ -292,6 +352,8 @@ async function waitForAssets(frameDocument: Document, timeoutMs = 4000) {
         }),
     ),
   );
+  // Layout starts the font loads that fonts.ready waits for.
+  void frameDocument.body.offsetHeight;
   const fontsReady = frameDocument.fonts?.ready ?? Promise.resolve();
   await Promise.race([
     Promise.all([imagesReady, fontsReady]),

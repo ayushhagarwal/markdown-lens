@@ -8,6 +8,7 @@ import {
   analyzeMarkdownBudget,
   countWordsBounded,
 } from "@/lib/markdown-limits";
+import { clonePreview } from "@/lib/export/diagram-styles";
 
 export type DocumentHeading = { level: number; text: string; id: string; line: number };
 
@@ -222,7 +223,7 @@ function unquoteCssUrl(value: string) {
 }
 
 export async function prepareStandaloneBodyHtml(preview: HTMLElement) {
-  const clone = preview.cloneNode(true) as HTMLElement;
+  const clone = clonePreview(preview);
   const images = Array.from(clone.querySelectorAll<HTMLImageElement>("img[src^='blob:']"));
   await Promise.all(
     images.map(async (image) => {

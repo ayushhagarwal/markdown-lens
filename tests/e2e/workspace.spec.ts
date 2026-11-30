@@ -757,3 +757,63 @@ test("malformed and unsupported share links show safe errors", async ({ page }) 
   await expect(page.getByText("This Markdown Lens share link is malformed.")).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("");
 });
+
+test("PDF and HTML exports use the preview on screen after an import", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "desktop split preview");
+  // Record the document handed to print() instead of opening the print dialog.
+  await page.addInitScript(() => {
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
+    Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", {
+      get(this: HTMLIFrameElement) {
+        if (!this.hasAttribute("data-markdown-lens-print-frame")) return descriptor?.get?.call(this);
+        const doc = this.contentDocument as Document;
+        const table = doc.querySelector("table") as HTMLTableElement;
+        const print = () => {
+          (window as unknown as { printed: unknown }).printed = {
+            body: doc.body.innerHTML,
+            diagram: doc.querySelector("[role='img'] svg")?.textContent ?? "",
+            title: document.title,
+            fonts: Array.from(doc.fonts).filter((font) => font.status === "loaded").map((font) => font.family),
+            tableOverflow: table.offsetWidth - (table.parentElement as HTMLElement).clientWidth,
+          };
+        };
+        return { addEventListener() {}, focus() {}, print };
+      },
+    });
+  });
+  await page.goto("/editor");
+  await expect(page.getByRole("button", { name: "Open or convert", exact: true })).toBeVisible();
+  const columns = Array.from({ length: 16 }, (_, index) => `Column${index}`);
+  const markdown = [
+    "# Print probe",
+    "Math $E = mc^2$.",
+    "```mermaid\nflowchart LR\n  A[Order placed] --> B[Shipped]\n```",
+    `| ${columns.join(" | ")} |\n|${"---|".repeat(16)}\n| ${columns.join(" | ")} |`,
+  ].join("\n\n");
+  await page.getByLabel("Open or convert local documents").setInputFiles({ name: "probe.md", mimeType: "text/markdown", buffer: Buffer.from(markdown) });
+  const preview = page.locator(".markdown-body:visible");
+  await expect(preview.getByRole("heading", { name: "Print probe" })).toBeVisible();
+  await preview.getByRole("button", { name: "Render diagram" }).click();
+  await expect(preview.getByRole("img", { name: "Mermaid diagram" })).toContainText("Order placed");
+
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Export HTML" }).click();
+  const chunks: Buffer[] = [];
+  for await (const chunk of await (await download).createReadStream()) chunks.push(chunk as Buffer);
+  expect(Buffer.concat(chunks).toString()).toMatch(/<rect[^>]*fill="rgb\(/);
+
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("menuitem", { name: /Print \/ save PDF/ }).click();
+  await page.getByRole("button", { name: "Print / save as PDF" }).click();
+  type Printed = { body: string; diagram: string; title: string; fonts: string[]; tableOverflow: number };
+  await page.waitForFunction(() => "printed" in window);
+  const printed = await page.evaluate(() => (window as unknown as { printed: Printed }).printed);
+  expect(printed.title).toBe("Print probe");
+  expect(printed.diagram).toContain("Order placed");
+  expect(printed.body).not.toContain("paused until you choose");
+  expect(printed.body).toMatch(/<rect[^>]*fill="rgb\(/);
+  expect(printed.body).not.toMatch(/<(?:style|script|foreignObject)/i);
+  expect(printed.fonts).toContain("KaTeX_Math");
+  expect(printed.tableOverflow).toBeLessThanOrEqual(1);
+});

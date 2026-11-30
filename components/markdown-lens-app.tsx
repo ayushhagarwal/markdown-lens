@@ -135,11 +135,13 @@ import {
   collectDocumentCss,
   DEFAULT_PDF_SETTINGS,
   normalizePdfSettings,
+  pdfContentWidthMm,
   preparePrintBodyHtml,
   printHtmlDocument,
   type PdfSettings,
 } from "@/lib/export/print-pdf";
 import { copyRichText } from "@/lib/export/rich-text";
+import { pickVisiblePreview } from "@/lib/export/visible-preview";
 import { isSafeImageAssetMimeType } from "@/lib/asset-mime";
 
 const MarkdownEditor = dynamic(
@@ -310,6 +312,7 @@ export function MarkdownLensApp() {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [online, setOnline] = useState(true);
   const previewRef = useRef<HTMLDivElement>(null);
+  const mobilePreviewRef = useRef<HTMLDivElement>(null);
   const centralRef = useRef<HTMLDivElement>(null);
   const exportToggleRef = useRef<HTMLButtonElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
@@ -992,11 +995,16 @@ export function MarkdownLensApp() {
     setNotice({ message: "Restored a local version. The current draft was kept in the version list.", tone: "success" });
   }
 
+  function visiblePreview() {
+    return pickVisiblePreview(previewRef.current, mobilePreviewRef.current);
+  }
+
   async function exportHtml() {
-    if (!previewRef.current) return;
+    const preview = visiblePreview();
+    if (!preview) return;
     const html = buildStandaloneHtmlDocument({
       title: activeDocument?.title ?? getDocumentTitle(markdown),
-      bodyHtml: await prepareStandaloneBodyHtml(previewRef.current),
+      bodyHtml: await prepareStandaloneBodyHtml(preview),
     });
     downloadBlob(new Blob([html], { type: "text/html;charset=utf-8" }), `${toFileName(activeDocument?.title ?? "document")}.html`);
     noteSuccessfulExport();
@@ -1089,16 +1097,17 @@ export function MarkdownLensApp() {
   async function printPdf(settings: PdfSettings) {
     setPdfDialogOpen(false);
     writeLocalPreference(PDF_SETTINGS_KEY, JSON.stringify(settings));
-    if (!previewRef.current) return;
+    const preview = visiblePreview();
+    if (!preview) return;
     const title = activeDocument?.title ?? getDocumentTitle(markdown);
     try {
       const html = buildPrintDocument({
         title,
-        bodyHtml: await preparePrintBodyHtml(previewRef.current),
+        bodyHtml: await preparePrintBodyHtml(preview),
         settings,
         extraCss: collectDocumentCss(),
       });
-      await printHtmlDocument(html, { title });
+      await printHtmlDocument(html, { title, contentWidthMm: pdfContentWidthMm(settings) });
       noteSuccessfulExport();
     } catch {
       setNotice({ message: "The print dialog could not be opened.", tone: "error" });
@@ -1106,8 +1115,9 @@ export function MarkdownLensApp() {
   }
 
   function copyAsRichText() {
-    if (!previewRef.current) return;
-    copyRichText(previewRef.current, markdown).then(() => {
+    const preview = visiblePreview();
+    if (!preview) return;
+    copyRichText(preview, markdown).then(() => {
       setNotice({ message: "Copied as rich text. Paste into Docs, Gmail, Notion or Word.", tone: "success" });
       noteSuccessfulExport();
     }, () => {
@@ -1264,7 +1274,7 @@ export function MarkdownLensApp() {
   }
 
   function navigateToHeading(id: string) {
-    const target = previewRef.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+    const target = visiblePreview()?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
     if (!target) return;
     const line = headings.find((heading) => heading.id === id)?.line;
     scrollHold.current = true;
@@ -1707,7 +1717,7 @@ export function MarkdownLensApp() {
                     return () => observer.disconnect();
                   }}
                 >
-                  <MarkdownPreview markdown={deferredMarkdown} theme={theme} previewRef={previewRef} assetUrls={assetUrls} />
+                  <MarkdownPreview markdown={deferredMarkdown} theme={theme} previewRef={mobilePreviewRef} assetUrls={assetUrls} />
                 </div>
               </WorkspacePanel>
             )}

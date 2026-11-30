@@ -329,6 +329,8 @@ function MermaidDiagram({ code, theme }: { code: string; theme: "light" | "dark"
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
+          // HTML labels use <foreignObject>, which sanitizeMermaidSvg removes; SVG text survives.
+          htmlLabels: false,
           theme: theme === "dark" ? "dark" : "default",
           maxEdges: MAX_MERMAID_GRAPH_STATEMENTS,
           maxTextSize: MAX_MERMAID_SOURCE_CHARACTERS,
