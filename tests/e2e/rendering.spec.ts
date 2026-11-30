@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { majorSyntaxMarkdown, malformedMermaidMarkdown } from "../fixtures/markdown";
+import { majorSyntaxMarkdown, malformedMermaidMarkdown, markedMermaidDiagrams, unmarkedMermaidDiagrams } from "../fixtures/markdown";
 
 /**
  * Writes Markdown into a fresh, empty document. Locator.fill() only selects the lines
@@ -66,6 +66,55 @@ test("malformed Mermaid keeps the preview usable with an explicit fallback", asy
   await expect(preview.getByText("Mermaid diagram could not be rendered.", { exact: true })).toBeVisible();
   await expect(preview.getByRole("heading", { level: 1, name: "Diagram fallback" })).toBeVisible();
 });
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`Mermaid lines keep their arrowheads and end marks in the ${colorScheme} theme`, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme });
+    await page.goto("/editor");
+    const diagrams = [...markedMermaidDiagrams, ...unmarkedMermaidDiagrams];
+    await replaceEditorContent(page, diagrams.map(({ code }) => `\`\`\`mermaid\n${code}\n\`\`\``).join("\n\n"));
+    await showPreviewOnMobile(page, testInfo.project.name);
+
+    const preview = page.locator(".markdown-body:visible");
+    const hosts = preview.getByRole("img", { name: "Mermaid diagram" });
+    for (let index = 0; index < diagrams.length; index += 1) {
+      await preview.getByRole("button", { name: "Render diagram" }).first().click();
+      await expect(hosts).toHaveCount(index + 1);
+      await expect(hosts.nth(index).locator("svg").first()).toBeVisible();
+    }
+
+    // A mark counts only if it has a size and a paint that differs from the panel behind it.
+    const results = await hosts.evaluateAll((elements) =>
+      elements.map((host) => {
+        const background = getComputedStyle(host).backgroundColor;
+        const marks = Array.from(host.querySelectorAll("svg svg"), (viewport) =>
+          Array.from(viewport.querySelectorAll("*")).some((shape) => {
+            const { width, height } = shape.getBoundingClientRect();
+            const look = getComputedStyle(shape);
+            const painted = (paint: string) => /^rgb\(/.test(paint) && paint !== background;
+            return Math.max(width, height) >= 2 && (painted(look.fill) || (painted(look.stroke) && parseFloat(look.strokeWidth) > 0));
+          }),
+        );
+        return { marks: marks.filter(Boolean).length, unsafe: /url\s*\(|<script|<foreignObject|data-marker/i.test(host.innerHTML) };
+      }),
+    );
+    expect(results).toEqual(diagrams.map((diagram) => ({ marks: "marks" in diagram ? diagram.marks : 0, unsafe: false })));
+
+    // The arrowhead of A --> B sits on the line between the two boxes, next to B.
+    const tip = await hosts.first().evaluate((host) => {
+      const node = (name: string) =>
+        Array.from(host.querySelectorAll(".node"))
+          .find((element) => element.textContent?.trim() === name)!
+          .getBoundingClientRect();
+      const scale = host.querySelector("svg")!.getScreenCTM()!.a;
+      const mark = host.querySelector("svg svg")!.firstElementChild!.getBoundingClientRect();
+      return { gap: (node("B").left - mark.right) / scale, clear: mark.left > node("A").right, inside: mark.top > node("B").top && mark.bottom < node("B").bottom };
+    });
+    expect(tip.gap).toBeGreaterThan(-2);
+    expect(tip.gap).toBeLessThan(12);
+    expect(tip).toMatchObject({ clear: true, inside: true });
+  });
+}
 
 test("remote Markdown images require explicit per-image consent", async ({ page }, testInfo) => {
   const requestedUrls: string[] = [];

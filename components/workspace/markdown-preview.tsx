@@ -38,6 +38,7 @@ import {
   MAX_MERMAID_SOURCE_CHARACTERS,
   MAX_MERMAID_SVG_CHARACTERS,
 } from "@/lib/markdown-limits";
+import { drawMermaidMarkers } from "@/lib/mermaid-markers";
 import { assertMermaidDiagramSafe, sanitizeMermaidSvg, stripMermaidRemoteResources } from "@/lib/mermaid-security";
 
 let mermaidRenderQueue: Promise<void> = Promise.resolve();
@@ -336,7 +337,10 @@ function MermaidDiagram({ code, theme }: { code: string; theme: "light" | "dark"
           maxTextSize: MAX_MERMAID_SOURCE_CHARACTERS,
         });
         const rendered = await mermaid.render(`markdown-lens-mermaid-${crypto.randomUUID()}`, source);
-        const svg = sanitizeMermaidSvg(rendered.svg);
+        const withMarkers = sanitizeMermaidSvg(drawMermaidMarkers(rendered.svg));
+        // Never lose a diagram to its arrowheads: without them it may still fit the limit.
+        const svg =
+          withMarkers.length > MAX_MERMAID_SVG_CHARACTERS ? sanitizeMermaidSvg(rendered.svg) : withMarkers;
         if (svg.length > MAX_MERMAID_SVG_CHARACTERS) {
           throw new Error("The rendered Mermaid diagram exceeds the SVG output limit.");
         }

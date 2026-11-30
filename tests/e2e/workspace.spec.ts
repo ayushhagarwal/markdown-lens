@@ -772,6 +772,7 @@ test("PDF and HTML exports use the preview on screen after an import", async ({ 
           (window as unknown as { printed: unknown }).printed = {
             body: doc.body.innerHTML,
             diagram: doc.querySelector("[role='img'] svg")?.textContent ?? "",
+            arrowheads: Array.from(doc.querySelectorAll("[role='img'] svg svg path"), (path) => path.getBoundingClientRect().width),
             title: document.title,
             fonts: Array.from(doc.fonts).filter((font) => font.status === "loaded").map((font) => font.family),
             tableOverflow: table.offsetWidth - (table.parentElement as HTMLElement).clientWidth,
@@ -801,16 +802,23 @@ test("PDF and HTML exports use the preview on screen after an import", async ({ 
   await page.getByRole("menuitem", { name: "Export HTML" }).click();
   const chunks: Buffer[] = [];
   for await (const chunk of await (await download).createReadStream()) chunks.push(chunk as Buffer);
-  expect(Buffer.concat(chunks).toString()).toMatch(/<rect[^>]*fill="rgb\(/);
+  const exportedHtml = Buffer.concat(chunks).toString();
+  expect(exportedHtml).toMatch(/<rect[^>]*fill="rgb\(/);
+  const arrowhead = /<svg[^>]*overflow:\s*hidden[^>]*><path[^>]*style="fill:\s*rgb\(/g;
+  expect(exportedHtml.match(arrowhead)).toHaveLength(1);
 
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("menuitem", { name: /Print \/ save PDF/ }).click();
   await page.getByRole("button", { name: "Print / save as PDF" }).click();
-  type Printed = { body: string; diagram: string; title: string; fonts: string[]; tableOverflow: number };
+  type Printed = { body: string; diagram: string; arrowheads: number[]; title: string; fonts: string[]; tableOverflow: number };
   await page.waitForFunction(() => "printed" in window);
   const printed = await page.evaluate(() => (window as unknown as { printed: Printed }).printed);
   expect(printed.title).toBe("Print probe");
   expect(printed.diagram).toContain("Order placed");
+  expect(printed.arrowheads).toHaveLength(1);
+  expect(printed.arrowheads[0]).toBeGreaterThan(5);
+  expect(printed.arrowheads[0]).toBeLessThan(15);
+  expect(printed.body.match(arrowhead)).toHaveLength(1);
   expect(printed.body).not.toContain("paused until you choose");
   expect(printed.body).toMatch(/<rect[^>]*fill="rgb\(/);
   expect(printed.body).not.toMatch(/<(?:style|script|foreignObject)/i);

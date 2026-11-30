@@ -12,6 +12,7 @@ All notable Markdown Lens changes are documented here.
 
 ### Fixed
 
+- Mermaid arrowheads, class-diagram symbols, ER cardinality marks, and sequence number badges now appear in the preview and in PDF and HTML exports. They are drawn as plain shapes, so the SVG sanitizer still removes every `url()` reference.
 - Outline entries, the lint status chip, and the font size buttons now include their visible text in their accessible names.
 
 ### Security
