@@ -6,6 +6,9 @@ All notable Markdown Lens changes are documented here.
 
 ### Changed
 
+- The home page is now a workbench: a drop zone, your recent documents, and every tool in one grid, grouped by stage (Bring in, Write, Check, Ship, Organise), filterable and searchable. On desktop a side rail lists the stages and keeps the Buy me a coffee card in view. The longer explanations moved below the tools.
+- Tools on the home page open the editor with that tool already running, through `/editor?tool=<id>` links (for example `?tool=compare` or `?tool=export-word`). `/editor?doc=<id>` opens a specific document.
+- The editor has a Tools button that lists every tool by stage.
 - Requires Node.js 26.13.1 (current LTS) and npm 11.20.
 - Upgraded to Tailwind CSS 4, ESLint 10, Vitest 5, jsdom 31, and Mermaid 12, and refreshed all other dependencies to their latest releases. The site renders the same as before.
 - Removed the unused `@tailwindcss/typography` plugin and `autoprefixer` (Tailwind 4 handles vendor prefixes).

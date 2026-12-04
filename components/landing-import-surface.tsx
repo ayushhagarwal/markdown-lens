@@ -8,7 +8,8 @@ import { fileMatchesAccept, landingImportFor } from "@/lib/import-accept";
 import { stagePendingImports } from "@/lib/pending-import";
 import { createSamplePdfFile } from "@/lib/sample-pdf";
 
-const LandingImportContext = createContext<(() => void) | null>(null);
+/** Opens the file picker, optionally limited to some formats (an `accept` list). */
+const LandingImportContext = createContext<((accept?: string) => void) | null>(null);
 const SamplePdfContext = createContext<(() => void) | null>(null);
 
 export function LandingImportSurface({ path, children }: { path: string; children: ReactNode }) {
@@ -30,7 +31,14 @@ export function LandingImportSurface({ path, children }: { path: string; childre
   }
 
   return (
-    <LandingImportContext.Provider value={() => inputRef.current?.click()}>
+    <LandingImportContext.Provider
+      value={(accept) => {
+        const input = inputRef.current;
+        if (!input) return;
+        input.accept = accept ?? target.accept;
+        input.click();
+      }}
+    >
       <SamplePdfContext.Provider value={() => launch([createSamplePdfFile()])}>
         <div
           {...dragProps}

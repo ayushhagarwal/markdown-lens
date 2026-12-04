@@ -7,7 +7,7 @@ import { converterLinks } from "@/lib/site";
 // at build time, so none of that code ships to the homepage bundle.
 export function ConversionWorkflow() {
   return (
-    <section className="defer-paint border-t border-border bg-surface px-5 py-24 sm:px-8 lg:py-32">
+    <section className="defer-paint rounded-3xl border border-border bg-surface px-5 py-16 sm:px-10 lg:py-20">
       <div className="mx-auto w-full max-w-6xl">
         <div className="reveal mx-auto max-w-3xl text-center">
           <p className="eyebrow">See a real conversion</p>

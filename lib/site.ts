@@ -76,7 +76,7 @@ export const converterLinks = [
  * `lastmod` changed.
  */
 export const pageModified: Record<string, string> = {
-  "": "2026-11-12",
+  "": "2026-12-04",
   "/pdf-to-markdown": "2026-11-30",
   "/word-to-markdown": "2026-11-30",
   "/supported-formats": "2026-11-30",

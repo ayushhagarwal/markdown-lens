@@ -40,6 +40,7 @@ import {
   ListTree,
   Loader2,
   Moon,
+  LayoutGrid,
   PanelLeft,
   Pencil,
   RotateCcw,
@@ -74,6 +75,9 @@ import {
   dialogConfirmButton,
   dialogDangerButton,
 } from "@/components/workspace/dialog-shell";
+import { parseEditorTool, type EditorToolId, type Tool } from "@/lib/tools";
+import { WORKSPACE_IMPORT_ACCEPT } from "@/lib/import-accept";
+import { ToolsDialog } from "@/components/workspace/tools-dialog";
 import { recordConversionAndShouldAsk, recordExportAndShouldAsk, resolveStarPrompt, resolveSupportPrompt, shouldAskForSupport } from "@/lib/star-prompt";
 import { siteConfig } from "@/lib/site";
 import {
@@ -308,6 +312,7 @@ export function MarkdownLensApp() {
   const [commandSearch, setCommandSearch] = useState("");
   const [exportOpen, setExportOpen] = useState(false);
   const [formatGuideOpen, setFormatGuideOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [shareLink, setShareLink] = useState<ShareLinkPreview | null>(null);
   const [pendingShareFragment, setPendingShareFragment] = useState<ShareFragmentPreview | null>(null);
@@ -333,6 +338,11 @@ export function MarkdownLensApp() {
   const ocrResolution = useRef<((useOcr: boolean) => void) | null>(null);
   const editorActions = useRef<MarkdownEditorActions | null>(null);
   const openTableEditorRef = useRef<() => void>(() => undefined);
+  /** A `?tool=` deep link waiting for the workspace to finish loading. */
+  const pendingToolRef = useRef<EditorToolId | null>(null);
+  const runEditorToolRef = useRef<(tool: EditorToolId) => void>(() => undefined);
+  /** Export menu item to focus when the menu opens from a deep link. */
+  const exportFocusRef = useRef<string | null>(null);
   const editorExtensions = useMemo(
     () => [
       slashMenuExtension({ onInsertTable: () => openTableEditorRef.current() }),
@@ -389,10 +399,23 @@ export function MarkdownLensApp() {
   useEffect(() => {
     if (!exportOpen) return;
     const frame = window.requestAnimationFrame(() => {
-      exportMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+      const items = Array.from(exportMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+      const wanted = exportFocusRef.current;
+      exportFocusRef.current = null;
+      (items.find((item) => wanted && item.textContent?.startsWith(wanted)) ?? items[0])?.focus();
     });
     return () => window.cancelAnimationFrame(frame);
   }, [exportOpen]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const tool = pendingToolRef.current;
+    if (!tool) return;
+    pendingToolRef.current = null;
+    // Wait a frame so the editor and panels have mounted.
+    const frame = window.requestAnimationFrame(() => runEditorToolRef.current(tool));
+    return () => window.cancelAnimationFrame(frame);
+  }, [ready]);
 
   useEffect(() => {
     if (!exportOpen) return;
@@ -492,7 +515,16 @@ export function MarkdownLensApp() {
         openedRecords = [document, ...records];
       }
       setDocuments(openedRecords);
-      const first = openedRecords.find((record) => record.deletedAt === undefined);
+      // Deep links from the home page: `?doc=<id>` opens a document, `?tool=<id>` runs an action.
+      const params = new URLSearchParams(window.location.search);
+      const requestedId = example ? null : params.get("doc");
+      pendingToolRef.current = parseEditorTool(params.get("tool"));
+      if (params.has("doc") || params.has("tool")) {
+        window.history.replaceState(null, "", `${window.location.pathname}${window.location.hash}`);
+      }
+      const first =
+        openedRecords.find((record) => record.id === requestedId && record.deletedAt === undefined) ??
+        openedRecords.find((record) => record.deletedAt === undefined);
       setActiveId(first?.id ?? null);
       setMarkdown(first?.markdown ?? "");
       readyRef.current = true;
@@ -637,7 +669,7 @@ export function MarkdownLensApp() {
         setCommandOpen(true);
       } else if (key === "o") {
         event.preventDefault();
-        fileInputRef.current?.click();
+        openFilePicker();
       } else if (key === "n") {
         event.preventDefault();
         void createNewDocument();
@@ -1335,9 +1367,86 @@ export function MarkdownLensApp() {
   );
   const shareLinkTooLarge = shareAssessment?.ok === false;
 
+  function compareDocuments() {
+    const other = documents.find((document) => document.id !== activeId && document.deletedAt === undefined);
+    setDiffState({ leftId: "current", rightId: other ? `doc:${other.id}` : undefined });
+  }
+
+  function openExportMenuAt(label: string) {
+    exportFocusRef.current = label;
+    setExportOpen(true);
+  }
+
+  /**
+   * Runs a home-page tool deep link. Actions that need a fresh user gesture
+   * (file pickers, downloads, clipboard) open the menu or palette entry that
+   * runs them instead, one keypress away.
+   */
+  function runEditorTool(tool: EditorToolId) {
+    switch (tool) {
+      case "new": void createNewDocument(); break;
+      case "table": openTableEditor(); break;
+      case "find": editorActions.current?.openSearch(); break;
+      case "outline": leaveFocus(); setOutlineOpen(true); break;
+      case "documents": leaveFocus(); setDocumentsOpen(true); break;
+      case "lint": setLintOpen(true); break;
+      case "compare": compareDocuments(); break;
+      case "versions": setVersionsOpen(true); break;
+      case "export-pdf": setPdfDialogOpen(true); break;
+      case "export-word": openExportMenuAt("Export Word"); break;
+      case "export-html": openExportMenuAt("Export HTML"); break;
+      case "copy-rich-text": openExportMenuAt("Copy as rich text"); break;
+      case "share-link": openExportMenuAt("Create share link"); break;
+      case "backup": openExportMenuAt("Export workspace backup"); break;
+      case "open-folder":
+        if (localFiles.supported) {
+          setCommandSearch("Open folder");
+          setCommandOpen(true);
+        } else {
+          setNotice({ message: "Opening a folder needs Chrome or Edge on a computer. You can still open single files.", tone: "info" });
+        }
+        break;
+    }
+  }
+  runEditorToolRef.current = runEditorTool;
+
+  /** Opens the file picker, optionally limited to some formats; the next plain open shows every format again. */
+  function openFilePicker(accept = WORKSPACE_IMPORT_ACCEPT) {
+    const input = fileInputRef.current;
+    if (!input) return;
+    input.accept = accept;
+    input.click();
+  }
+
+  /** Runs a tool picked in the Tools dialog. This is a real click, so pickers, downloads and the clipboard work directly. */
+  function runToolFromMenu(tool: Tool) {
+    setToolsOpen(false);
+    if (tool.kind === "import") {
+      openFilePicker(tool.accept);
+      return;
+    }
+    if (tool.kind === "page") {
+      window.open(tool.href, "_blank", "noopener,noreferrer");
+      return;
+    }
+    switch (tool.tool) {
+      case "export-word": void exportDocx(); return;
+      case "export-html": void exportHtml(); return;
+      case "copy-rich-text": copyAsRichText(); return;
+      case "share-link": prepareShareLink(); return;
+      case "backup": void downloadWorkspaceBackup(); return;
+      case "open-folder":
+        if (localFiles.supported) void localFiles.openFolder();
+        else runEditorTool("open-folder");
+        return;
+      default: runEditorTool(tool.tool);
+    }
+  }
+
   const commands = [
+      { label: "Show all tools", action: () => setToolsOpen(true) },
       { label: "New document", hint: `${modPrefix}N`, action: () => void createNewDocument() },
-      { label: "Open or convert", hint: `${modPrefix}O`, action: () => fileInputRef.current?.click() },
+      { label: "Open or convert", hint: `${modPrefix}O`, action: () => openFilePicker() },
       { label: "Try a sample PDF", action: () => void importFiles([createSamplePdfFile()]) },
       { label: "Find and replace", hint: `${modPrefix}F`, action: () => editorActions.current?.openSearch() },
       { label: focusMode ? "Leave focus layout" : "Focus layout", action: toggleFocus },
@@ -1346,7 +1455,7 @@ export function MarkdownLensApp() {
       { label: "Reset editor and preview split", action: resetSplitRatio },
       { label: "Show local versions", action: () => setVersionsOpen(true) },
       { label: "Compare with a version", action: () => setDiffState({ leftId: versions[0] ? `version:${versions[0].id}` : undefined, rightId: "current" }) },
-      { label: "Compare documents", action: () => setDiffState({ leftId: "current", rightId: documents.find((document) => document.id !== activeId && document.deletedAt === undefined) ? `doc:${documents.find((document) => document.id !== activeId && document.deletedAt === undefined)!.id}` : undefined }) },
+      { label: "Compare documents", action: compareDocuments },
       { label: "Insert or edit table", action: openTableEditor },
       { label: "Format document", action: formatDocument },
       { label: "Fix all Markdown issues", action: fixAllIssues },
@@ -1425,10 +1534,11 @@ export function MarkdownLensApp() {
         aria-label="Open or convert local documents"
         multiple
         className="sr-only"
-        accept=".md,.markdown,.txt,.pdf,.docx,.pptx,.xlsx,.html,.htm,.csv,.tsv,.json,.xml,.epub,.zip,.png,.jpg,.jpeg,.webp,.bmp"
+        accept={WORKSPACE_IMPORT_ACCEPT}
         onChange={(event) => {
           const files = Array.from(event.target.files ?? []);
           event.target.value = "";
+          event.target.accept = WORKSPACE_IMPORT_ACCEPT;
           if (files.length) void importFiles(files);
         }}
       />
@@ -1459,7 +1569,8 @@ export function MarkdownLensApp() {
           <TopButton icon={PanelLeft} label="Documents" onClick={() => { if (focusMode) { leaveFocus(); setDocumentsOpen(true); return; } setDocumentsOpen((open) => !open); }} active={documentsOpen && !focusMode} expanded={documentsOpen && !focusMode} controls={ready ? "workspace-pane-documents" : undefined} className="hidden md:flex" />
           <IconButton icon={FilePlus2} label="New document" onClick={() => void createNewDocument()} disabled={!ready} className="sm:hidden" />
           <TopButton icon={FilePlus2} label="New document" onClick={() => void createNewDocument()} disabled={!ready} className="hidden sm:flex" />
-          <TopButton icon={FileUp} label="Open or convert" onClick={() => fileInputRef.current?.click()} disabled={!ready} emphasis className="ml-1 max-[380px]:gap-0 max-[380px]:px-2" compactAtNarrow />
+          <TopButton icon={FileUp} label="Open or convert" onClick={() => openFilePicker()} disabled={!ready} emphasis className="ml-1 max-[380px]:gap-0 max-[380px]:px-2" compactAtNarrow />
+          <TopButton icon={LayoutGrid} label="Tools" onClick={() => setToolsOpen(true)} disabled={!ready} className="ml-0.5 hidden sm:flex" />
           <button
             type="button"
             onClick={() => setFormatGuideOpen(true)}
@@ -1607,7 +1718,7 @@ export function MarkdownLensApp() {
                 showTrash={showTrash}
                 query={documentSearch}
                 onCreate={() => void createNewDocument()}
-                onOpen={() => fileInputRef.current?.click()}
+                onOpen={() => openFilePicker()}
               />
             )}
           </div>
@@ -1959,6 +2070,7 @@ export function MarkdownLensApp() {
       ) : null}
       {commandOpen ? <CommandPalette search={commandSearch} onSearch={setCommandSearch} commands={visibleCommands} onClose={() => { setCommandOpen(false); setCommandSearch(""); }} /> : null}
       {formatGuideOpen ? <FormatGuide onClose={() => setFormatGuideOpen(false)} /> : null}
+      {toolsOpen ? <ToolsDialog onClose={() => setToolsOpen(false)} onRun={runToolFromMenu} /> : null}
       {reportOpen && activeDocument?.conversion ? <ConversionReportDialog document={activeDocument} onClose={() => setReportOpen(false)} /> : null}
       {versionsOpen ? (
         <VersionsDialog

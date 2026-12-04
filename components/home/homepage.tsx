@@ -8,94 +8,28 @@ import {
   FileText,
   Layers,
   LockKeyhole,
-  ShieldCheck,
   Sigma,
   Star,
   WifiOff,
   Workflow,
 } from "lucide-react";
-import { ProductPreview } from "@/components/home/product-preview";
+import { Workbench } from "@/components/home/workbench";
 import { ConversionWorkflow } from "@/components/home/conversion-workflow";
 import { GithubStarLink } from "@/components/github-star-link";
-import { ConvertFileButton, LandingImportSurface, TrySamplePdfButton } from "@/components/landing-import-surface";
+import { LandingImportSurface } from "@/components/landing-import-surface";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
-import { converterLinks, siteConfig } from "@/lib/site";
-
-const chipLink = "chip transition-colors hover:border-foreground/25 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+import { siteConfig } from "@/lib/site";
 
 export function Homepage() {
   return (
     <LandingImportSurface path="/">
       <div className="min-h-screen overflow-x-clip bg-background text-foreground">
-        <SiteHeader wide />
-        <main id="main">
-          <section className="relative isolate px-5 pb-20 pt-16 sm:px-8 sm:pt-24 lg:pb-28">
-            <div className="backdrop-grid" aria-hidden />
-            <div className="backdrop-glow" aria-hidden />
-            <div className="relative z-10 mx-auto flex max-w-4xl flex-col items-center text-center">
-              <p className="chip rise-in bg-panel/80 backdrop-blur-sm">
-                <ShieldCheck className="h-3.5 w-3.5 text-accent" aria-hidden />
-                Free and open source · Nothing is uploaded
-              </p>
-              <h1 className="display mt-7 text-[clamp(2.6rem,6.4vw,5rem)]">
-                A local Markdown editor that converts documents <span className="text-gradient">privately.</span>
-              </h1>
-              <p className="rise-in mt-7 max-w-2xl text-pretty text-lg leading-8 text-muted-foreground sm:text-xl sm:leading-9" style={{ "--i": 1 } as React.CSSProperties}>
-                Preview GitHub-style Markdown, then turn PDFs, Office files, HTML, EPUB, data, and images into editable
-                source. All of it happens in your browser.
-              </p>
-              <div className="rise-in mt-10 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row" style={{ "--i": 2 } as React.CSSProperties}>
-                <ConvertFileButton className="btn-primary group h-14 w-full px-8 text-base sm:w-auto">
-                  Convert a file
-                  <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" aria-hidden />
-                </ConvertFileButton>
-                <TrySamplePdfButton className="btn-secondary h-14 w-full px-8 text-base sm:w-auto">
-                  Try a sample PDF
-                </TrySamplePdfButton>
-              </div>
-              <div className="rise-in mt-5 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm" style={{ "--i": 3 } as React.CSSProperties}>
-                <Link href="/editor" className="link-underline group inline-flex items-center gap-1.5">
-                  Open workspace
-                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
-                </Link>
-                <Link href="/supported-formats" className="link-underline">View supported formats</Link>
-              </div>
-              <p className="rise-in mt-5 text-sm text-muted-foreground" style={{ "--i": 3 } as React.CSSProperties}>
-                Or drop a PDF, Word file, or other supported document anywhere on this page.
-              </p>
-              <nav className="rise-in mt-8 flex flex-wrap justify-center gap-2" aria-label="Popular converters" style={{ "--i": 4 } as React.CSSProperties}>
-                {converterLinks.slice(0, 6).map((link) => (
-                  <Link key={link.href} href={link.href} className={chipLink}>
-                    {link.label}
-                  </Link>
-                ))}
-                <Link href="/supported-formats" className={chipLink}>More formats</Link>
-              </nav>
-            </div>
-
-            <div className="rise-in relative z-10 mx-auto mt-16 max-w-6xl sm:mt-20" style={{ "--i": 5 } as React.CSSProperties}>
-              <ProductPreview />
-            </div>
-          </section>
-
-          <section className="border-y border-border bg-surface" aria-label="Markdown Lens at a glance">
-            <dl className="mx-auto grid max-w-6xl grid-cols-2 gap-px bg-border lg:grid-cols-4">
-              {[
-                ["0", "files uploaded, ever"],
-                ["12", "formats supported"],
-                ["100%", "open-source code"],
-                ["Offline", "once it is installed"],
-              ].map(([value, label]) => (
-                <div key={label} className="flex flex-col-reverse gap-1 bg-surface px-5 py-8 sm:px-8">
-                  <dt className="text-sm text-muted-foreground">{label}</dt>
-                  <dd className="text-3xl font-semibold tracking-tight sm:text-4xl">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-
-          <section className="defer-paint px-5 py-24 sm:px-8 lg:py-32" aria-labelledby="features-title">
+        <div className="lg:hidden">
+          <SiteHeader wide />
+        </div>
+        <Workbench footer={<SiteFooter />}>
+          <section className="defer-paint border-t border-border py-20 lg:py-24" aria-labelledby="features-title">
             <div className="mx-auto max-w-6xl">
               <div className="reveal max-w-2xl">
                 <p className="eyebrow">Why Markdown Lens</p>
@@ -176,7 +110,7 @@ export function Homepage() {
 
           <ConversionWorkflow />
 
-          <section className="defer-paint border-t border-border px-5 py-24 sm:px-8 lg:py-28" aria-labelledby="about-title">
+          <section className="defer-paint border-t border-border py-20 lg:py-24" aria-labelledby="about-title">
             <div className="mx-auto grid max-w-6xl gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:gap-20">
               <div className="reveal">
                 <p className="eyebrow">In plain words</p>
@@ -205,7 +139,7 @@ export function Homepage() {
             </div>
           </section>
 
-          <section className="defer-paint px-5 pb-24 sm:px-8 lg:pb-32" aria-labelledby="open-source-title">
+          <section className="defer-paint pb-8" aria-labelledby="open-source-title">
             <div className="reveal relative isolate mx-auto max-w-6xl overflow-hidden rounded-3xl border border-border bg-panel px-6 py-14 text-center shadow-lift sm:px-12 sm:py-20">
               <div className="backdrop-glow -top-88!" aria-hidden />
               <div className="relative z-10 mx-auto max-w-2xl">
@@ -228,23 +162,7 @@ export function Homepage() {
             </div>
           </section>
 
-          <section className="defer-paint relative isolate border-t border-border px-5 py-24 text-center sm:px-8 lg:py-32">
-            <div className="backdrop-grid" aria-hidden />
-            <div className="reveal relative z-10 mx-auto max-w-3xl">
-              <h2 className="display text-5xl sm:text-7xl">Convert a page, then edit the Markdown.</h2>
-              <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-                <ConvertFileButton className="btn-primary group h-14 w-full px-8 text-base sm:w-auto">
-                  Convert a file
-                  <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" aria-hidden />
-                </ConvertFileButton>
-                <Link href="/editor" className="btn-secondary group h-14 w-full px-8 text-base sm:w-auto">
-                  Open workspace
-                </Link>
-              </div>
-            </div>
-          </section>
-        </main>
-        <SiteFooter />
+        </Workbench>
       </div>
     </LandingImportSurface>
   );

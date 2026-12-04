@@ -1,40 +1,53 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-test("homepage presents the local workspace clearly", async ({ page }, testInfo) => {
+test("homepage puts every tool one click away", async ({ page }, testInfo) => {
   await page.goto("/");
   await expect(page).toHaveTitle("Free Local Markdown Editor and Document Converter | Markdown Lens");
-  await expect(page.getByRole("heading", { level: 1, name: "A local Markdown editor that converts documents privately." })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open workspace" }).first()).toHaveAttribute("href", "/editor");
-  await expect(page.getByRole("region", { name: "Sample conversion" })).toContainText("Sample handbook");
-  await expect(page.getByRole("region", { name: "Sample conversion" })).toContainText("<!-- Page 1 -->");
-  const mainStar = page.locator("main").getByRole("link", { name: "Star on GitHub: Markdown Lens (opens in a new tab)" });
-  await expect(mainStar).toHaveCount(1);
-  await expect(mainStar).toHaveAttribute("href", "https://github.com/ayushhagarwal/markdown-lens");
-  await expect(mainStar).toHaveAttribute("target", "_blank");
-  await expect(page.getByRole("button", { name: "Convert a file" }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Drop a file. Get editable Markdown." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose a file", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Try a sample PDF" })).toBeVisible();
-  await expect(page.getByText("Or drop a PDF, Word file, or other supported document anywhere on this page.")).toBeVisible();
   await expect(page.getByLabel("Choose a file to convert")).toHaveAttribute("accept", expect.stringContaining(".pdf"));
-  if (testInfo.project.name === "mobile") {
-    // On small screens the header star link lives in the floating navigation menu.
-    await page.getByRole("button", { name: "Open navigation" }).click();
-    await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Star on GitHub: Markdown Lens (opens in a new tab)" })).toHaveAttribute("href", "https://github.com/ayushhagarwal/markdown-lens");
-    await page.keyboard.press("Escape");
-  } else {
-    const headerStar = page.getByRole("banner").getByRole("link", { name: "Star Markdown Lens on GitHub (opens in a new tab)" });
-    await expect(headerStar).toBeVisible();
-    await expect(headerStar).toHaveAttribute("href", "https://github.com/ayushhagarwal/markdown-lens");
-  }
-  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Star Markdown Lens on GitHub (opens in a new tab)" })).toHaveClass(/focus-visible:ring-2/);
-  await expect(page.getByRole("contentinfo").getByRole("link", { name: "If it helped, star the source. (opens in a new tab)" })).toBeVisible();
-  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Report a bug (opens in a new tab)" })).toBeVisible();
-  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Request a feature (opens in a new tab)" })).toBeVisible();
+
   const pdfLink = page.getByRole("navigation", { name: "Popular converters" }).getByRole("link", { name: "PDF" });
   await expect(pdfLink).toHaveAttribute("href", "/pdf-to-markdown");
   await pdfLink.focus();
   await expect(pdfLink).toHaveClass(/focus-visible:ring-2/);
-  await expect(page.getByRole("navigation", { name: "Popular converters" }).getByRole("link", { name: "Word" })).toHaveAttribute("href", "/word-to-markdown");
+
+  // Every capability is listed, filterable by stage and searchable.
+  await expect(page.getByRole("heading", { level: 2, name: "Everything Markdown Lens can do" })).toBeVisible();
+  await page.getByRole("group", { name: "Filter tools by stage" }).getByRole("button", { name: /Ship/ }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Send it out" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Export to Word/ })).toHaveAttribute("href", "/editor?tool=export-word");
+  await page.getByRole("searchbox", { name: "Find a tool" }).fill("ocr");
+  await expect(page.locator("#tools li")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^Image to Markdown/ })).toBeVisible();
+
+  const mainStar = page.locator("main").getByRole("link", { name: "Star on GitHub: Markdown Lens (opens in a new tab)" });
+  await expect(mainStar).toHaveCount(1);
+  await expect(mainStar).toHaveAttribute("href", "https://github.com/ayushhagarwal/markdown-lens");
+
+  if (testInfo.project.name === "mobile") {
+    // On small screens the rail is replaced by the header and its floating menu.
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    const menu = page.getByRole("navigation", { name: "Mobile navigation" });
+    await expect(menu.getByRole("link", { name: "Star on GitHub: Markdown Lens (opens in a new tab)" })).toHaveAttribute("href", "https://github.com/ayushhagarwal/markdown-lens");
+    await expect(menu.getByRole("link", { name: "Buy me a coffee: support Markdown Lens (opens in a new tab)" })).toHaveAttribute("href", "https://buymeacoffee.com/ayushdev");
+    await page.keyboard.press("Escape");
+  } else {
+    const rail = page.getByRole("complementary", { name: "Markdown Lens tools" });
+    await expect(rail).toBeVisible();
+    await rail.getByRole("button", { name: /^Check/ }).click();
+    await expect(page.getByRole("heading", { level: 2, name: "Check and compare" })).toBeVisible();
+    await expect(rail.getByRole("link", { name: "Open editor" })).toHaveAttribute("href", "/editor");
+    await expect(rail.getByRole("link", { name: "Buy me a coffee: support Markdown Lens (opens in a new tab)" })).toHaveAttribute("href", "https://buymeacoffee.com/ayushdev");
+  }
+
+  const footer = page.getByRole("contentinfo");
+  await expect(footer.getByRole("link", { name: "Star Markdown Lens on GitHub (opens in a new tab)" })).toHaveClass(/focus-visible:ring-2/);
+  await expect(footer.getByRole("link", { name: "Star the source on GitHub (opens in a new tab)" })).toBeVisible();
+  await expect(footer.getByRole("link", { name: "Report a bug (opens in a new tab)" })).toBeVisible();
+  await expect(footer.getByRole("link", { name: "Request a feature (opens in a new tab)" })).toBeVisible();
   await expect(page.getByText("Quick answers")).toHaveCount(0);
 
   const schemas = await page.locator('script[type="application/ld+json"]').allTextContents();
@@ -60,6 +73,29 @@ test("trying the sample PDF opens it in the editor", async ({ page }, testInfo) 
   await page.getByRole("button", { name: "Close conversion report" }).click();
   await page.locator("#main").getByRole("button", { name: "Dismiss", exact: true }).click();
   await expect(warning).toBeHidden();
+});
+
+test("tool links open the editor with that tool running", async ({ page }) => {
+  await page.goto("/editor?tool=lint");
+  await expect(page.getByRole("dialog", { name: "Markdown issues" })).toBeVisible();
+  await expect(page).toHaveURL(/\/editor$/);
+
+  await page.goto("/editor?tool=export-word");
+  await expect(page.getByRole("menuitem", { name: "Export Word (.docx)" })).toBeFocused();
+
+  await page.goto("/editor?tool=not-a-tool");
+  await expect(page).toHaveURL(/\/editor$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the editor lists every tool by stage", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "The Tools button sits in the desktop header.");
+  await page.goto("/editor");
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "All tools" });
+  await expect(dialog.getByRole("heading", { level: 3 })).toHaveText(["1Bring in", "2Write", "3Check", "4Ship", "5Organise"]);
+  await dialog.getByRole("button", { name: "Version history" }).click();
+  await expect(page.getByRole("dialog", { name: "Local versions" })).toBeVisible();
 });
 
 test("converter pages choose a file instead of only opening the editor", async ({ page }) => {
@@ -226,7 +262,7 @@ test("public converter pages fit the mobile viewport", async ({ page }, testInfo
 test("homepage fits the mobile viewport", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "mobile", "mobile-only responsive smoke test");
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "A local Markdown editor that converts documents privately." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Drop a file. Get editable Markdown." })).toBeVisible();
   const viewport = await page.evaluate(() => ({ innerWidth: window.innerWidth, scrollWidth: document.documentElement.scrollWidth }));
   expect(viewport.scrollWidth, "homepage overflows the mobile viewport").toBeLessThanOrEqual(viewport.innerWidth);
 });
@@ -273,9 +309,6 @@ test("mobile navigation and preview tabs respond", async ({ page }, testInfo) =>
   await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Open navigation" })).toBeFocused();
-
-  await page.getByRole("tab", { name: "Preview" }).click();
-  await expect(page.getByRole("tabpanel")).toContainText("Product Requirements");
 
   for (const path of ["/supported-formats", "/markdown-cheatsheet"]) {
     await page.goto(path);
