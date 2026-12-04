@@ -74,7 +74,7 @@ import {
   dialogConfirmButton,
   dialogDangerButton,
 } from "@/components/workspace/dialog-shell";
-import { recordConversionAndShouldAsk, recordExportAndShouldAsk, resolveStarPrompt } from "@/lib/star-prompt";
+import { recordConversionAndShouldAsk, recordExportAndShouldAsk, resolveStarPrompt, resolveSupportPrompt, shouldAskForSupport } from "@/lib/star-prompt";
 import { siteConfig } from "@/lib/site";
 import {
   addDocument,
@@ -216,8 +216,14 @@ const STAR_AFTER_EXPORT_DELAY = 1_200;
 const STAR_CONVERSION_MESSAGE = "Converted on your device, nothing uploaded. If Markdown Lens saved you time, a star helps others find it.";
 const STAR_EXPORT_MESSAGE = "Nice, that's your third export. If Markdown Lens is useful, a star on GitHub helps others find it.";
 
+const SUPPORT_EXPORT_MESSAGE = "Markdown Lens is free, private and ad-free, built by one developer. If it keeps saving you time, a coffee keeps it that way.";
+
 function starNotice(message: string): ToastNotice {
   return { message, tone: "star", actionLabel: "Star on GitHub", actionHref: siteConfig.githubUrl, duration: STAR_TOAST_DURATION };
+}
+
+function supportNotice(): ToastNotice {
+  return { message: SUPPORT_EXPORT_MESSAGE, tone: "support", actionLabel: "Buy me a coffee", actionHref: siteConfig.supportUrl, duration: STAR_TOAST_DURATION };
 }
 
 /** localStorage can throw on access (private mode, blocked site data). */
@@ -232,6 +238,11 @@ function starStorage() {
 function markStarPromptResolved() {
   const storage = starStorage();
   if (storage) resolveStarPrompt(storage);
+}
+
+function markSupportPromptResolved() {
+  const storage = starStorage();
+  if (storage) resolveSupportPrompt(storage);
 }
 
 /** Stable per-notice key so a replaced toast remounts and restarts its countdown. */
@@ -357,15 +368,17 @@ export function MarkdownLensApp() {
 
   /**
    * Counts a successful export and, on the third one, follows the action's own
-   * success toast with a one-time GitHub star invitation.
+   * success toast with a one-time GitHub star invitation. Much later (tenth
+   * export, star prompt already spent) it may show the one-time coffee toast.
    */
   const noteSuccessfulExport = useCallback(() => {
     const timer = window.setTimeout(() => {
       starTimers.current.delete(timer);
       const storage = starStorage();
       if (!storage) return;
-      if (!recordExportAndShouldAsk(storage, { eligible: noticeToneRef.current !== "error" })) return;
-      setNotice(starNotice(STAR_EXPORT_MESSAGE));
+      const eligible = noticeToneRef.current !== "error";
+      if (recordExportAndShouldAsk(storage, { eligible })) setNotice(starNotice(STAR_EXPORT_MESSAGE));
+      else if (shouldAskForSupport(storage, { eligible })) setNotice(supportNotice());
     }, STAR_AFTER_EXPORT_DELAY);
     starTimers.current.add(timer);
   }, []);
@@ -1359,6 +1372,13 @@ export function MarkdownLensApp() {
         action: () => {
           window.open(siteConfig.githubUrl, "_blank", "noopener,noreferrer");
           markStarPromptResolved();
+        },
+      },
+      {
+        label: "Buy me a coffee",
+        action: () => {
+          window.open(siteConfig.supportUrl, "_blank", "noopener,noreferrer");
+          markSupportPromptResolved();
         },
       },
     ];

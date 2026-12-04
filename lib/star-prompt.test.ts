@@ -4,9 +4,13 @@ import {
   STAR_EXPORT_COUNT_KEY,
   STAR_PROMPT_RESOLVED_KEY,
   STAR_PROMPT_SHOWN_KEY,
+  SUPPORT_PROMPT_AT,
+  SUPPORT_PROMPT_SHOWN_KEY,
   recordConversionAndShouldAsk,
   recordExportAndShouldAsk,
   resolveStarPrompt,
+  resolveSupportPrompt,
+  shouldAskForSupport,
 } from "@/lib/star-prompt";
 
 function storage() {
@@ -114,5 +118,44 @@ describe("resolved star prompt", () => {
     expect(recordConversionAndShouldAsk(throwing)).toBe(false);
     expect(recordExportAndShouldAsk(throwing)).toBe(false);
     expect(() => resolveStarPrompt(throwing)).not.toThrow();
+  });
+});
+
+describe("Coffee support prompt timing", () => {
+  function exportTimes(local: ReturnType<typeof storage>, times: number) {
+    for (let i = 0; i < times; i += 1) recordExportAndShouldAsk(local);
+  }
+
+  test("waits for the tenth export and asks once", () => {
+    const local = storage();
+    exportTimes(local, SUPPORT_PROMPT_AT - 1);
+    expect(shouldAskForSupport(local)).toBe(false);
+    exportTimes(local, 1);
+    expect(shouldAskForSupport(local)).toBe(true);
+    expect(local.getItem(SUPPORT_PROMPT_SHOWN_KEY)).toBe("1");
+    exportTimes(local, 1);
+    expect(shouldAskForSupport(local)).toBe(false);
+  });
+
+  test("never asks before the star prompt has had its turn", () => {
+    const local = storage();
+    local.setItem(STAR_EXPORT_COUNT_KEY, String(SUPPORT_PROMPT_AT + 5));
+    expect(shouldAskForSupport(local)).toBe(false);
+    resolveStarPrompt(local);
+    expect(shouldAskForSupport(local)).toBe(true);
+  });
+
+  test("an ineligible moment does not spend the prompt", () => {
+    const local = storage();
+    exportTimes(local, SUPPORT_PROMPT_AT);
+    expect(shouldAskForSupport(local, { eligible: false })).toBe(false);
+    expect(shouldAskForSupport(local)).toBe(true);
+  });
+
+  test("following the support link elsewhere retires the prompt", () => {
+    const local = storage();
+    exportTimes(local, SUPPORT_PROMPT_AT);
+    resolveSupportPrompt(local);
+    expect(shouldAskForSupport(local)).toBe(false);
   });
 });

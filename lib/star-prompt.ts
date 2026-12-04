@@ -2,9 +2,13 @@ export const STAR_CONVERSION_COUNT_KEY = "markdown-lens:successful-conversions";
 export const STAR_PROMPT_SHOWN_KEY = "markdown-lens:star-prompt-shown";
 export const STAR_PROMPT_RESOLVED_KEY = "markdown-lens:star-prompt-resolved";
 export const STAR_EXPORT_COUNT_KEY = "markdown-lens:successful-exports";
+export const SUPPORT_PROMPT_SHOWN_KEY = "markdown-lens:support-prompt-shown";
 
 /** The export prompt appears on this successful export. */
 const EXPORT_PROMPT_AT = 3;
+
+/** The coffee prompt appears from this successful export on, once. */
+export const SUPPORT_PROMPT_AT = 10;
 
 type LocalStorageLike = Pick<Storage, "getItem" | "setItem">;
 
@@ -73,6 +77,32 @@ export function recordExportAndShouldAsk(storage: LocalStorageLike, { eligible =
 export function resolveStarPrompt(storage: LocalStorageLike) {
   try {
     storage.setItem(STAR_PROMPT_RESOLVED_KEY, "1");
+  } catch {
+    // Preference storage is optional.
+  }
+}
+
+/**
+ * Returns true once, for a repeat user: from the tenth successful export on,
+ * only after the GitHub star prompt has already been shown or resolved, so the
+ * two asks never compete. Reads the export count recorded by
+ * recordExportAndShouldAsk without changing it. Showing it marks it as shown.
+ */
+export function shouldAskForSupport(storage: LocalStorageLike, { eligible = true }: PromptOptions = {}) {
+  try {
+    if (!eligible || storage.getItem(SUPPORT_PROMPT_SHOWN_KEY) === "1" || !isClosed(storage)) return false;
+    if (readCount(storage, STAR_EXPORT_COUNT_KEY) < SUPPORT_PROMPT_AT) return false;
+    storage.setItem(SUPPORT_PROMPT_SHOWN_KEY, "1");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Marks the coffee prompt as done (the person followed the link elsewhere). */
+export function resolveSupportPrompt(storage: LocalStorageLike) {
+  try {
+    storage.setItem(SUPPORT_PROMPT_SHOWN_KEY, "1");
   } catch {
     // Preference storage is optional.
   }

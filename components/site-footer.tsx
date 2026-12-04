@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
 import { BrandIcon } from "@/components/brand-icon";
 import { GithubStarLink } from "@/components/github-star-link";
+import { SupportLink } from "@/components/support-link";
 import { converterLinks, siteConfig } from "@/lib/site";
 
 const footerLinkClassName = "rounded-xs transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
@@ -31,7 +32,10 @@ export function SiteFooter() {
               <ShieldCheck className="h-4 w-4 shrink-0 text-accent" aria-hidden />
               No uploads. No accounts. No analytics.
             </p>
-            <GithubStarLink variant="button" className="mt-6 focus-visible:ring-2">Star</GithubStarLink>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <GithubStarLink variant="button" className="focus-visible:ring-2">Star</GithubStarLink>
+              <SupportLink variant="button" className="focus-visible:ring-2" />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-8 sm:grid-cols-3">
@@ -72,7 +76,10 @@ export function SiteFooter() {
         <div className="mt-12 flex flex-col gap-4 border-t border-border pt-6 text-muted-foreground md:flex-row md:items-center md:justify-between">
           <p>
             Built locally. Shared openly.{" "}
-            <ExternalFooterLink href={siteConfig.githubUrl} label="If it helped, star the source.">If it helped, star the source.</ExternalFooterLink>
+            If it helped,{" "}
+            <ExternalFooterLink href={siteConfig.githubUrl} label="Star the source on GitHub">star the source</ExternalFooterLink>
+            {" "}or{" "}
+            <ExternalFooterLink href={siteConfig.supportUrl} label="Buy me a coffee">buy me a coffee</ExternalFooterLink>.
           </p>
         </div>
       </div>

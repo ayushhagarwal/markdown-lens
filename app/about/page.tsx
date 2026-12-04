@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowUpRight, Check } from "lucide-react";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { SupportLink } from "@/components/support-link";
 import { pageMetadata } from "@/lib/seo";
 import { modifiedFor, siteConfig } from "@/lib/site";
 
@@ -116,6 +117,15 @@ export default function AboutPage() {
               <span className="text-muted-foreground" aria-hidden>{" · "}</span>
               <Link href="/privacy" className="link-underline">Read the privacy policy</Link>
             </p>
+          </section>
+
+          <section id="support" className="mt-14 scroll-mt-20 border-t border-border pt-10" aria-labelledby="support-heading">
+            <h2 id="support-heading" className="heading text-2xl sm:text-3xl">Keep Markdown Lens free</h2>
+            <p className="mt-4 leading-8 text-muted-foreground">
+              No uploads, no accounts, no ads. One developer builds and runs it. If it saved you time, chip in whatever
+              feels right. Every coffee keeps it free and private.
+            </p>
+            <SupportLink variant="button" className="mt-6" />
           </section>
 
           <section id="contact" className="mt-14 scroll-mt-20 border-t border-border pt-10" aria-labelledby="contact-heading">

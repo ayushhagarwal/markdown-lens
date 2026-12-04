@@ -1,10 +1,10 @@
 "use client";
 
 import { memo, useEffect, useRef, useState } from "react";
-import { Check, CircleAlert, Info, Star, X } from "lucide-react";
+import { Check, CircleAlert, Coffee, Info, Star, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type ToastTone = "success" | "error" | "info" | "star";
+export type ToastTone = "success" | "error" | "info" | "star" | "support";
 
 const DEFAULT_DURATION = 6000;
 
@@ -13,6 +13,7 @@ const toneStyles: Record<ToastTone, { icon: typeof Check; circle: string; iconCl
   error: { icon: CircleAlert, circle: "bg-danger/10 text-danger", timer: "bg-danger/70" },
   info: { icon: Info, circle: "bg-muted text-muted-foreground", timer: "bg-muted-foreground/45" },
   star: { icon: Star, circle: "bg-highlight/15 text-highlight", iconClass: "fill-current", timer: "bg-highlight/80" },
+  support: { icon: Coffee, circle: "bg-highlight/15 text-highlight", timer: "bg-highlight/80" },
 };
 
 const focusRing = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
@@ -98,11 +99,13 @@ export const Notice = memo(function Notice({
             className={cn(
               "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-2.5 py-1.5 font-semibold text-accent-foreground shadow-soft transition-colors hover:bg-accent/90",
               tone === "star" && "star-target",
+              tone === "support" && "support-target",
               focusRing,
               "focus-visible:ring-offset-2 focus-visible:ring-offset-panel",
             )}
           >
             {tone === "star" ? <Star aria-hidden="true" className="star-icon h-3.5 w-3.5" /> : null}
+            {tone === "support" ? <Coffee aria-hidden="true" className="support-icon h-3.5 w-3.5" /> : null}
             {actionLabel}
           </a>
         ) : actionLabel && onAction ? (

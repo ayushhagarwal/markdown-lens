@@ -579,6 +579,23 @@
   animation: star-pop 480ms var(--ease-spring);
 }
 
+.support-icon {
+  transition: color 200ms ease;
+}
+
+/* Coffee tilts like a sip, the quieter sibling of the star pop. */
+.support-target:hover .support-icon,
+.support-target:focus-visible .support-icon {
+  color: hsl(var(--highlight));
+  animation: support-sip 520ms var(--ease-spring);
+}
+
+@keyframes support-sip {
+  0% { transform: rotate(0); }
+  45% { transform: rotate(-16deg) translateY(-1px); }
+  100% { transform: rotate(0); }
+}
+
 .toast {
   /* Centering must not depend on the entrance animation's fill state. */
   transform: translateX(-50%);

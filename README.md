@@ -4,7 +4,7 @@ A privacy-first, local document-to-Markdown workbench for PDF, Word, PowerPoint,
 
 [![Markdown Lens on StartupScores](https://startupscores.com/badge/markdown-lens.svg?style=shield&v=combo&theme=dark)](https://startupscores.com/open-source/markdown-lens)
 
-[Live Demo](https://markdownlens.ayushdev.com) · [Report Bug](../../issues) · [Request Feature](../../issues)
+[Live Demo](https://markdownlens.ayushdev.com) · [Report Bug](../../issues) · [Request Feature](../../issues) · [Buy me a coffee](https://buymeacoffee.com/ayushdev)
 
 If this is useful, a star helps others find it.
 
@@ -179,4 +179,4 @@ Markdown Lens is released under the [MIT License](./LICENSE).
 
 If this is useful, a star helps others find it.
 
-Markdown Lens is an independent open-source project maintained in personal time.
+Markdown Lens is an independent open-source project maintained in personal time. If it saves you time, you can [buy me a coffee](https://buymeacoffee.com/ayushdev): any amount helps keep it free, private and ad-free.
