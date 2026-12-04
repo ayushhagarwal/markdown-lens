@@ -2,11 +2,21 @@
 
 All notable Markdown Lens changes are documented here.
 
-## Unreleased
+## v2.1.0 - 2026-12-04
+
+### Added
+
+- Open Markdown files and whole folders from disk and save back in place, with external-change detection and a download fallback in browsers without the File System Access API.
+- Export to Word (.docx) with real heading styles and tables, save as PDF with paper size, margins and page numbers, and copy as rich text for Docs, Gmail or Notion.
+- Markdown issues: inline lint diagnostics with quick fixes, plus Format document and Fix all.
+- A visual table editor that accepts spreadsheet pastes, and a `/` slash menu for inserting blocks.
+- Side-by-side and unified diffs between local versions, documents, or pasted text.
+- Buy me a coffee links in the footer, the About section, the command palette, and a one-time note after your tenth export.
+- New Markdown to PDF and Markdown to Word pages.
 
 ### Changed
 
-- The home page is now a workbench: a drop zone, your recent documents, and every tool in one grid, grouped by stage (Bring in, Write, Check, Ship, Organise), filterable and searchable. On desktop a side rail lists the stages and keeps the Buy me a coffee card in view. The longer explanations moved below the tools.
+- The home page is now a workbench: a drop zone, your recent documents, and every tool in one grid, grouped by stage (Bring in, Write, Check, Ship, Organise), filterable and searchable. On desktop a side rail lists the stages and keeps Star on GitHub and Buy me a coffee in view, as two equal, gently animated buttons. The longer explanations moved below the tools.
 - Tools on the home page open the editor with that tool already running, through `/editor?tool=<id>` links (for example `?tool=compare` or `?tool=export-word`). `/editor?doc=<id>` opens a specific document.
 - The editor has a Tools button that lists every tool by stage.
 - Requires Node.js 26.13.1 (current LTS) and npm 11.20.
@@ -15,6 +25,7 @@ All notable Markdown Lens changes are documented here.
 
 ### Fixed
 
+- PDF and HTML exports keep Mermaid labels and colours, KaTeX fonts, and wide tables and long URLs that were clipped before, and export the visible preview.
 - Mermaid arrowheads, class-diagram symbols, ER cardinality marks, and sequence number badges now appear in the preview and in PDF and HTML exports. They are drawn as plain shapes, so the SVG sanitizer still removes every `url()` reference.
 - Outline entries, the lint status chip, and the font size buttons now include their visible text in their accessible names.
 
