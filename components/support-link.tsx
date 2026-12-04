@@ -18,13 +18,17 @@ export function SupportLink({
   variant,
   className,
   onClick,
+  animated = false,
   children,
 }: {
   variant: keyof typeof variantClassName;
   className?: string;
   onClick?: () => void;
+  /** Steam rising from the cup, for places where the ask should catch the eye. */
+  animated?: boolean;
   children?: ReactNode;
 }) {
+  const icon = <Coffee className={cn("support-icon h-4 w-4", variant === "text" && "h-3.5 w-3.5")} aria-hidden />;
   return (
     <a
       href={siteConfig.supportUrl}
@@ -34,7 +38,15 @@ export function SupportLink({
       onClick={onClick}
       className={cn(variantClassName[variant], className)}
     >
-      <Coffee className={cn("support-icon h-4 w-4", variant === "text" && "h-3.5 w-3.5")} aria-hidden />
+      {animated ? (
+        <span className="coffee-steam" aria-hidden>
+          {icon}
+          <span />
+          <span />
+        </span>
+      ) : (
+        icon
+      )}
       <span>{children ?? "Buy me a coffee"}</span>
     </a>
   );

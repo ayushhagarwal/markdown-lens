@@ -21,11 +21,14 @@ export function GithubStarLink({
   variant,
   className,
   onClick,
+  animated = false,
   children,
 }: {
   variant: keyof typeof variantClassName;
   className?: string;
   onClick?: () => void;
+  /** A slow idle twinkle, for places where the ask should catch the eye. */
+  animated?: boolean;
   children?: ReactNode;
 }) {
   const label = children ?? (variant === "nav" ? "Star" : "Star on GitHub");
@@ -41,7 +44,7 @@ export function GithubStarLink({
     >
       {variant === "text" ? null : <GithubIcon className="h-4 w-4" aria-hidden />}
       <span>{label}</span>
-      <Star className={cn("star-icon h-4 w-4", variant === "text" && "h-3.5 w-3.5")} aria-hidden />
+      <Star className={cn("star-icon h-4 w-4", variant === "text" && "h-3.5 w-3.5", animated && "star-idle")} aria-hidden />
     </a>
   );
 }

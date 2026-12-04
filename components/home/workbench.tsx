@@ -89,10 +89,13 @@ function WorkbenchRail({ stage, onPickStage, onFindTool }: { stage: StageFilter;
   const railItem = cn("flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-muted hover:text-foreground", focusRing, "focus-visible:ring-offset-surface");
   return (
     <aside aria-label="Markdown Lens tools" className="sticky top-0 hidden h-dvh w-72 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-surface p-3 lg:flex">
-      <Link href="/" className={cn("mb-2 inline-flex items-center gap-2.5 rounded-lg px-2 py-2 font-semibold tracking-tight", focusRing)}>
-        <BrandIcon className="h-8 w-8 shadow-soft" priority />
-        Markdown Lens
-      </Link>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <Link href="/" className={cn("inline-flex items-center gap-2.5 rounded-lg px-2 py-2 font-semibold tracking-tight", focusRing)}>
+          <BrandIcon className="h-8 w-8 shadow-soft" priority />
+          Markdown Lens
+        </Link>
+        <ThemeToggle />
+      </div>
 
       <button type="button" onClick={onFindTool} className={cn("flex h-10 items-center gap-2.5 rounded-lg border border-border bg-panel px-3 text-sm text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground", focusRing)}>
         <Search className="h-4 w-4 shrink-0" aria-hidden />
@@ -125,14 +128,24 @@ function WorkbenchRail({ stage, onPickStage, onFindTool }: { stage: StageFilter;
 
       <div className="min-h-6 flex-1" />
 
+      {/* The two ways to help, given equal weight: gold for the star, the app's mint for the coffee. */}
       <div className="rounded-2xl border border-border bg-panel p-4">
         <p className="text-sm font-semibold">Keep Markdown Lens free</p>
         <p className="mt-1.5 text-xs leading-5 text-muted-foreground">No ads, no accounts, no tracking. One developer builds and runs it.</p>
-        <SupportLink variant="button" className="mt-3 h-10 w-full" />
-      </div>
-      <div className="mt-2 flex items-center justify-between gap-2 px-1 text-sm text-muted-foreground">
-        <GithubStarLink variant="text" className="px-2 py-2 hover:text-foreground">Star on GitHub</GithubStarLink>
-        <ThemeToggle />
+        <div className="mt-3 grid gap-2">
+          <GithubStarLink
+            variant="button"
+            animated
+            className="h-10 w-full border-highlight/40 bg-highlight/10 hover:border-highlight/70 hover:bg-highlight/20 focus-visible:ring-offset-panel"
+          >
+            Star on GitHub
+          </GithubStarLink>
+          <SupportLink
+            variant="button"
+            animated
+            className="h-10 w-full border-accent/40 bg-accent/10 text-foreground hover:border-accent/70 hover:bg-accent/20 [&_.support-icon]:text-accent focus-visible:ring-offset-panel"
+          />
+        </div>
       </div>
     </aside>
   );
