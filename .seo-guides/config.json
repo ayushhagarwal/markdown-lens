@@ -2,7 +2,10 @@
   "property": "https://markdownlens.ayushdev.com/",
   "origin": "https://markdownlens.ayushdev.com",
   "site_slug": "markdownlens",
-  "brand_terms": ["markdown lens", "markdownlens"],
+  "brand_terms": [
+    "markdown lens",
+    "markdownlens"
+  ],
   "guide_prefix": "/guides/",
   "guide_paths": [],
   "ymyl": false,
@@ -19,11 +22,24 @@
     "types": "components/format-landing-page.tsx",
     "style_model": "pptx"
   },
-  "register_files": ["app/sitemap.ts", "lib/site.ts"],
+  "register_files": [
+    "app/sitemap.ts",
+    "lib/site.ts"
+  ],
   "register_command": "",
   "linking": {
     "hub": "/supported-formats",
-    "product_pages": ["/editor", "/pptx-to-markdown", "/word-to-markdown", "/pdf-to-markdown", "/excel-to-markdown", "/csv-to-markdown", "/json-to-markdown", "/html-to-markdown", "/markdown-cheatsheet"],
+    "product_pages": [
+      "/editor",
+      "/pptx-to-markdown",
+      "/word-to-markdown",
+      "/pdf-to-markdown",
+      "/excel-to-markdown",
+      "/csv-to-markdown",
+      "/json-to-markdown",
+      "/html-to-markdown",
+      "/markdown-cheatsheet"
+    ],
     "how_to_link_from_product_page": "Add an entry to the page's `related` array in lib/format-pages.ts."
   },
   "cta": {
@@ -36,5 +52,8 @@
   "built_html_path": ".next/server/app/{slug}.html",
   "default_branch": "main",
   "deploy_status_context": "Vercel",
-  "off_limits": []
+  "off_limits": [],
+  "indexnow": {
+    "key": "cb2d65a33e1f7ec9cb0a15ae41e9e1bc"
+  }
 }
