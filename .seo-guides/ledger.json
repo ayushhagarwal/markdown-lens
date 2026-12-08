@@ -272,7 +272,7 @@
         "ctr_28d_after_first_fix": 0.014,
         "pos_28d_after_first_fix": 8.3
       },
-      "commit": null,
+      "commit": "e37c032",
       "notes": "Second snippet fix. First fix (2026-11-10) raised impressions 412\u21921253 and position 10.6\u21928.3 per 28 days, but CTR stayed 1.4% (1.7% before). 'ppt to md' (298 impr) is the main query; title now leads with it while stating the input is .pptx (old .ppt must be saved as .pptx first, as the page already says). Old title: 'PPTX to Markdown (MD) Converter \u2013 Free & Private'."
     }
   ]
