@@ -390,7 +390,7 @@ export const formatPages = {
       { question: "Can it extract images from a PDF?", answer: "No. The PDF converter extracts text only. To get Markdown with local image links, save the PDF pages or figures as images and import those here, or convert the original Word or PowerPoint file, which keeps embedded images as assets." },
     ],
     related: [
-      { href: "/pdf-to-markdown", title: "PDF to Markdown converter", description: "Convert text-based PDFs locally. Scanned PDFs still need OCR first." },
+      { href: "/pdf-to-markdown", title: "PDF to Markdown converter", description: "Convert PDFs locally, with optional OCR for scanned pages." },
       { href: "/word-to-markdown", title: "Word to Markdown converter", description: "Convert .docx files and keep embedded images as local assets." },
     ],
   },

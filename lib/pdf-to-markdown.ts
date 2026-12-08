@@ -1,4 +1,4 @@
-import { escapeMarkdownText, fencedCodeBlock } from "@/lib/converters/helpers";
+import { escapeMarkdownText, escapeTableCell, fencedCodeBlock } from "@/lib/converters/helpers";
 
 export type PdfTextSpan = {
   text: string;
@@ -16,6 +16,8 @@ export type PdfPageInput = {
   height: number;
   spans: PdfTextSpan[];
   links?: string[];
+  /** Mean OCR word confidence (0–100) when the page's text came from OCR. */
+  ocrConfidence?: number;
 };
 
 export type PdfConversionInput = {
@@ -29,8 +31,16 @@ export type PdfConversionInput = {
   };
 };
 
+/** A run of text on a line, separated from the next by a column-sized gap. */
+type PdfLineSegment = {
+  text: string;
+  x0: number;
+  x1: number;
+};
+
 type PdfLine = {
   text: string;
+  segments: PdfLineSegment[];
   y: number;
   x: number;
   fontSize: number;
@@ -43,12 +53,18 @@ type PreparedPage = {
   height: number;
   lines: PdfLine[];
   links: string[];
+  ocrConfidence?: number;
 };
 
 const BULLET_PATTERN = /^[\u2022\u2023\u25e6\u2043\u2219\u25aa\u25cf\u00b7\-*]\s+/;
 const NUMBERED_LIST_PATTERN = /^(\d+)[.)]\s+/;
 const URL_PATTERN = /\bhttps?:\/\/[^\s<>()]+/gi;
 const MONOSPACE_PATTERN = /(mono|courier|consolas|menlo|code)/i;
+/** A gap this many font sizes wide separates table columns rather than words. */
+const TABLE_COLUMN_GAP = 1.1;
+/** Rows of one table sit closer together than this many font sizes. */
+const TABLE_MAX_ROW_GAP = 2.6;
+const MAX_TABLE_COLUMNS = 20;
 const DEFAULT_PDF_MARKDOWN_LIMITS = {
   maxPages: 500,
   maxTextItems: 250_000,
@@ -63,7 +79,11 @@ export class NoExtractablePdfTextError extends Error {
   }
 }
 
-export function convertPdfPagesToMarkdown({
+export function convertPdfPagesToMarkdown(input: PdfConversionInput) {
+  return convertPdfPagesToMarkdownWithStats(input).markdown;
+}
+
+export function convertPdfPagesToMarkdownWithStats({
   title,
   pages,
   limits = DEFAULT_PDF_MARKDOWN_LIMITS,
@@ -108,9 +128,10 @@ export function convertPdfPagesToMarkdown({
   removeRepeatedMargins(preparedPages);
   const bodyFontSize = inferBodyFontSize(preparedPages);
   const sections: string[] = [];
+  const stats = { tables: 0 };
   let outputCharacters = safeTitle.length + 4;
   for (const page of preparedPages) {
-    const section = pageToMarkdown(page, bodyFontSize);
+    const section = pageToMarkdown(page, bodyFontSize, stats);
     outputCharacters += section.length + 7;
     if (outputCharacters > limits.maxOutputCharacters) {
       throw new ConverterError(
@@ -121,7 +142,10 @@ export function convertPdfPagesToMarkdown({
     sections.push(section);
   }
 
-  return `# ${escapeMarkdownText(safeTitle)}\n\n${sections.join("\n\n---\n\n")}`.trim() + "\n";
+  return {
+    markdown: `# ${escapeMarkdownText(safeTitle)}\n\n${sections.join("\n\n---\n\n")}`.trim() + "\n",
+    tables: stats.tables,
+  };
 }
 
 export function groupPdfTextIntoLines(page: PdfPageInput): PdfLine[] {
@@ -157,13 +181,16 @@ export function groupPdfTextIntoLines(page: PdfPageInput): PdfLine[] {
       const fontSize = median(ordered.map((span) => span.fontSize));
       const y = ordered.reduce((sum, span) => sum + span.y, 0) / ordered.length;
       const text = joinSpans(ordered);
+      const monospaced = ordered.some((span) => MONOSPACE_PATTERN.test(span.fontName ?? ""));
 
       return {
         text,
+        // Aligned code is not a table, so code keeps a single segment.
+        segments: monospaced ? [{ text, x0: ordered[0].x, x1: lineEnd(ordered) }] : splitSegments(ordered, fontSize),
         y,
         x: ordered[0]?.x ?? 0,
         fontSize,
-        monospaced: ordered.some((span) => MONOSPACE_PATTERN.test(span.fontName ?? "")),
+        monospaced,
         gapAfter: 0,
       };
     })
@@ -185,15 +212,20 @@ function preparePage(page: PdfPageInput): PreparedPage {
       (line) => !isStandalonePageNumber(line.text) || !isMarginLine(line, page.height),
     ),
     links: [...new Set((page.links ?? []).filter(isSafeWebUrl))],
+    ocrConfidence: page.ocrConfidence,
   };
 }
 
-function pageToMarkdown(page: PreparedPage, bodyFontSize: number) {
+function pageToMarkdown(page: PreparedPage, bodyFontSize: number, stats: { tables: number }) {
   if (page.lines.length === 0) {
     return `<!-- Page ${page.pageNumber}: no extractable text -->`;
   }
 
-  const blocks: string[] = [`<!-- Page ${page.pageNumber} -->`];
+  const marker =
+    page.ocrConfidence === undefined
+      ? `<!-- Page ${page.pageNumber} -->`
+      : `<!-- Page ${page.pageNumber} (OCR, ${page.ocrConfidence}% confidence) -->`;
+  const blocks: string[] = [marker];
   let paragraph: PdfLine[] = [];
   let codeLines: string[] = [];
 
@@ -209,7 +241,17 @@ function pageToMarkdown(page: PreparedPage, bodyFontSize: number) {
     codeLines = [];
   };
 
-  for (const line of page.lines) {
+  for (let index = 0; index < page.lines.length; index += 1) {
+    const table = detectTable(page.lines, index);
+    if (table) {
+      flushParagraph();
+      flushCode();
+      blocks.push(table.markdown);
+      stats.tables += 1;
+      index = table.end;
+      continue;
+    }
+    const line = page.lines[index];
     const headingLevel = inferHeadingLevel(line, bodyFontSize);
     const listItem = normalizeListItem(line.text);
 
@@ -252,6 +294,126 @@ function pageToMarkdown(page: PreparedPage, bodyFontSize: number) {
   }
 
   return blocks.join("\n\n");
+}
+
+/**
+ * Finds a table that starts at lines[start]: consecutive lines split into
+ * segments by wide gaps, whose segments line up in shared columns. Columns are
+ * the horizontal bands that some segment covers, separated by gaps no row
+ * crosses, so left-, right- and centre-aligned columns all work.
+ */
+export function detectTable(lines: PdfLine[], start: number) {
+  const first = lines[start];
+  if (!first || first.segments.length < 2) return null;
+
+  let end = start;
+  while (end + 1 < lines.length) {
+    if (lines[end].gapAfter > lines[end].fontSize * TABLE_MAX_ROW_GAP) break;
+    const next = lines[end + 1];
+    if (next.segments.length >= 2) {
+      end += 1;
+      continue;
+    }
+    // A one-cell line (a wrapped cell or an empty-column row) between two rows.
+    const after = lines[end + 2];
+    if (after && after.segments.length >= 2 && next.gapAfter <= next.fontSize * TABLE_MAX_ROW_GAP) {
+      end += 1;
+      continue;
+    }
+    break;
+  }
+
+  const candidate = lines.slice(start, end + 1);
+  const multi = candidate.filter((line) => line.segments.length >= 2);
+  if (multi.length < 2) return null;
+
+  const columns = mergeIntervals(
+    multi.flatMap((line) => line.segments.map((segment) => ({ x0: segment.x0, x1: segment.x1 }))),
+    median(candidate.map((line) => line.fontSize)) * 0.25,
+  );
+  if (columns.length < 2 || columns.length > MAX_TABLE_COLUMNS) return null;
+
+  const rows: string[][] = [];
+  for (const line of candidate) {
+    const cells = columns.map(() => "");
+    for (const segment of line.segments) {
+      const matches = columns.flatMap((column, columnIndex) =>
+        segment.x0 < column.x1 && segment.x1 > column.x0 ? [columnIndex] : [],
+      );
+      // A segment across a column gap means this is not a grid after all.
+      if (matches.length !== 1) return null;
+      cells[matches[0]] = cells[matches[0]] ? `${cells[matches[0]]} ${segment.text}` : segment.text;
+    }
+    const previous = rows.at(-1);
+    const filled = cells.filter(Boolean).length;
+    const continuesPrevious =
+      previous &&
+      rows.length > 1 &&
+      !cells[0] &&
+      filled < previous.filter(Boolean).length &&
+      cells.every((cell, cellIndex) => !cell || previous[cellIndex]);
+    if (continuesPrevious) {
+      cells.forEach((cell, cellIndex) => {
+        if (cell) previous[cellIndex] = `${previous[cellIndex]} ${cell}`;
+      });
+    } else {
+      rows.push(cells);
+    }
+  }
+
+  const cellLengths = rows.flat().filter(Boolean).map((cell) => cell.length);
+  const gridRows = rows.filter((row) => row.filter(Boolean).length >= 2).length;
+  const looksTabular =
+    rows.length >= 2 &&
+    gridRows / rows.length >= 0.6 &&
+    // Two columns of long text is a two-column page layout, not a table.
+    (columns.length >= 3 ? median(cellLengths) <= 60 : rows.length >= 3 && median(cellLengths) <= 30);
+  if (!looksTabular) return null;
+
+  const renderRow = (row: string[]) => `| ${row.map(escapeTableCell).join(" | ")} |`;
+  const [header, ...body] = rows;
+  const markdown = [
+    renderRow(header),
+    `| ${columns.map(() => "---").join(" | ")} |`,
+    ...body.map(renderRow),
+  ].join("\n");
+  return { markdown, end };
+}
+
+function mergeIntervals(intervals: Array<{ x0: number; x1: number }>, tolerance: number) {
+  const sorted = [...intervals].sort((left, right) => left.x0 - right.x0);
+  const merged: Array<{ x0: number; x1: number }> = [];
+  for (const interval of sorted) {
+    const last = merged.at(-1);
+    if (last && interval.x0 <= last.x1 + tolerance) {
+      last.x1 = Math.max(last.x1, interval.x1);
+    } else {
+      merged.push({ ...interval });
+    }
+  }
+  return merged;
+}
+
+/** Splits a line's spans wherever the gap is wide enough to separate table columns. */
+function splitSegments(spans: PdfTextSpan[], fontSize: number): PdfLineSegment[] {
+  const groups: PdfTextSpan[][] = [];
+  for (const span of spans) {
+    if (!normalizeText(span.text)) continue;
+    const current = groups.at(-1);
+    const gap = current ? span.x - lineEnd(current) : 0;
+    if (current && gap < Math.max(fontSize, 1) * TABLE_COLUMN_GAP) {
+      current.push(span);
+    } else {
+      groups.push([span]);
+    }
+  }
+  return groups
+    .map((group) => ({ text: joinSpans(group), x0: group[0].x, x1: lineEnd(group) }))
+    .filter((segment) => segment.text.length > 0);
+}
+
+function lineEnd(spans: PdfTextSpan[]) {
+  return Math.max(...spans.map((span) => span.x + span.width));
 }
 
 function inferHeadingLevel(line: PdfLine, bodyFontSize: number) {

@@ -1,7 +1,7 @@
 /** [format, extensions, workflow, important limitation, converter path] */
 export const supportedFormats = [
   ["Markdown / text", "MD, MARKDOWN, TXT", "Open directly", "Source content is retained.", "/editor"],
-  ["PDF", "PDF", "Text and layout inference", "Scans require local OCR; complex layout needs review.", "/pdf-to-markdown"],
+  ["PDF", "PDF", "Text and layout inference", "Scans use optional local English OCR; complex layout needs review.", "/pdf-to-markdown"],
   ["Word", "DOCX", "Structured conversion", "Images become local assets; legacy DOC is unsupported.", "/word-to-markdown"],
   ["PowerPoint", "PPTX", "Slide-by-slide conversion", "Animations and exact object placement are omitted.", "/pptx-to-markdown"],
   ["Excel", "XLSX", "Visible sheets to tables", "Macros, charts, and legacy XLS are unsupported.", "/excel-to-markdown"],

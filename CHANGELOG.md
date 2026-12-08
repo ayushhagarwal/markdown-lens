@@ -2,6 +2,13 @@
 
 All notable Markdown Lens changes are documented here.
 
+## Unreleased
+
+### Added
+
+- Scanned PDFs: pages with no text layer can be read with local English OCR. Markdown Lens asks before running it, reads only the scanned pages, marks each one with its confidence, and lists low-confidence pages in the conversion report.
+- PDF tables: text laid out in aligned columns becomes a Markdown table, including right-aligned numbers and wrapped cells. The conversion report counts the tables found.
+
 ## v2.1.0 - 2026-12-04
 
 ### Added

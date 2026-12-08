@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import {
   convertPdfPagesToMarkdown,
+  convertPdfPagesToMarkdownWithStats,
   groupPdfTextIntoLines,
   NoExtractablePdfTextError,
   type PdfPageInput,
@@ -129,4 +130,103 @@ test("stops when PDF extraction or generated output crosses its budget", () => {
       }),
     /too many text items/,
   );
+});
+
+/** One table row: each cell is [text, x]. */
+function row(y: number, cells: Array<[string, number]>, fontSize = 12) {
+  return cells.map(([text, x]) => span(text, x, y, fontSize));
+}
+
+test("rebuilds a table from text in aligned columns", () => {
+  const markdown = convertPdfPagesToMarkdown({
+    title: "Report",
+    pages: [
+      page(1, [
+        span("Quarterly results are below.", 20, 760),
+        ...row(720, [["Region", 20], ["Owner", 180], ["Revenue", 340]]),
+        ...row(705, [["North", 20], ["Asha", 180], ["1,200", 350]]),
+        ...row(690, [["South", 20], ["Ben", 180], ["980", 360]]),
+        span("Totals include returns.", 20, 640),
+      ]),
+    ],
+  });
+
+  assert.match(
+    markdown,
+    /\| Region \| Owner \| Revenue \|\n\| --- \| --- \| --- \|\n\| North \| Asha \| 1,200 \|\n\| South \| Ben \| 980 \|/,
+  );
+  assert.match(markdown, /Quarterly results are below\.\n\n\| Region/);
+  assert.match(markdown, /\|\n\nTotals include returns\./);
+});
+
+test("joins a wrapped cell into the row above", () => {
+  const markdown = convertPdfPagesToMarkdown({
+    title: "Specs",
+    pages: [
+      page(1, [
+        ...row(720, [["Key", 20], ["Meaning", 120], ["Default", 320]]),
+        ...row(705, [["timeout", 20], ["Seconds to wait", 120], ["30", 320]]),
+        ...row(692, [["before giving up", 120]]),
+        ...row(677, [["retries", 20], ["Attempts", 120], ["3", 320]]),
+      ]),
+    ],
+  });
+
+  assert.match(markdown, /\| timeout \| Seconds to wait before giving up \| 30 \|/);
+  assert.match(markdown, /\| retries \| Attempts \| 3 \|/);
+});
+
+test("does not turn a two-column page layout into a table", () => {
+  const left = "This is a long sentence in the left column of";
+  const right = "and this is the right column, which is also long";
+  const markdown = convertPdfPagesToMarkdown({
+    title: "Article",
+    pages: [
+      page(1, [
+        ...row(720, [[left, 20], [right, 320]]),
+        ...row(705, [[left, 20], [right, 320]]),
+        ...row(690, [[left, 20], [right, 320]]),
+      ]),
+    ],
+  });
+
+  assert.doesNotMatch(markdown, /\| --- \|/);
+});
+
+test("ignores ordinary word spacing and aligned code", () => {
+  const markdown = convertPdfPagesToMarkdown({
+    title: "Notes",
+    pages: [
+      page(1, [
+        span("let a", 20, 720, 10, "Courier"),
+        span("= 1;", 120, 720, 10, "Courier"),
+        span("let bb", 20, 705, 10, "Courier"),
+        span("= 2;", 120, 705, 10, "Courier"),
+        span("Words", 20, 680),
+        span("with", 58, 680),
+        span("normal gaps.", 88, 680),
+      ]),
+    ],
+  });
+
+  assert.doesNotMatch(markdown, /\| --- \|/);
+  assert.match(markdown, /Words with normal gaps\./);
+});
+
+test("counts tables and marks OCR pages with their confidence", () => {
+  const result = convertPdfPagesToMarkdownWithStats({
+    title: "Scan",
+    pages: [
+      {
+        ...page(1, [
+          ...row(720, [["Item", 20], ["Qty", 200], ["Price", 300]]),
+          ...row(705, [["Pens", 20], ["4", 200], ["2.00", 300]]),
+        ]),
+        ocrConfidence: 88,
+      },
+    ],
+  });
+
+  assert.equal(result.tables, 1);
+  assert.match(result.markdown, /<!-- Page 1 \(OCR, 88% confidence\) -->/);
 });

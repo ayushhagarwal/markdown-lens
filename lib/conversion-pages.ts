@@ -5,9 +5,9 @@ export const pdfPageConfig = {
   eyebrow: "Free and private — no server upload",
   title: "Free PDF to Markdown converter",
   summary:
-    "Markdown Lens converts text-based PDF files into editable Markdown entirely in your browser. Choose a PDF, review the page-by-page output, and download a clean .md file without creating an account or uploading the document to a server.",
+    "Markdown Lens converts PDF files, including scanned ones, into editable Markdown entirely in your browser. Choose a PDF, review the page-by-page output, and download a clean .md file without creating an account or uploading the document to a server.",
   supportingSummary:
-    "It is designed for PDFs that contain selectable text, including documentation exports, product specs, handbooks, and reports.",
+    "It reads selectable text from documentation exports, product specs, handbooks, and reports, and can read scanned pages with optional local English OCR.",
   cta: "Convert a PDF",
   sourceLabel: "Text-based PDF",
   sourceFileName: "product-handbook.pdf",
@@ -42,7 +42,7 @@ export const pdfPageConfig = {
     {
       title: "Extract page by page",
       description:
-        "Markdown Lens reads selectable text, groups lines into paragraphs, detects likely headings and lists, and marks each original page.",
+        "Markdown Lens reads selectable text, groups lines into paragraphs, detects likely headings, lists and tables, and marks each original page. Scanned pages can be read with local OCR.",
     },
     {
       title: "Review and export",
@@ -70,6 +70,16 @@ export const pdfPageConfig = {
         "Text set in common monospaced fonts is placed in fenced code blocks. Visible URLs are linked, and additional PDF web links are listed by page.",
     },
     {
+      title: "Tables from aligned columns",
+      description:
+        "Text laid out in aligned columns becomes a Markdown table, whether the columns are left-aligned, right-aligned numbers, or centred.",
+    },
+    {
+      title: "Scanned pages with local OCR",
+      description:
+        "Pages with no text layer can be read with English OCR that runs in your browser. Each OCR page is marked with its confidence, and low-confidence pages are listed in the conversion report.",
+    },
+    {
       title: "Cleaner repeated margins",
       description:
         "Repeated headers, footers, and standalone page numbers are removed when they can be identified consistently across pages.",
@@ -79,9 +89,9 @@ export const pdfPageConfig = {
   limitsIntro:
     "A PDF stores positioned content rather than document semantics. These boundaries are stated up front so you can choose the right workflow.",
   limitations: [
-    "Scanned or image-only PDFs need OCR first because they contain no selectable text.",
+    "OCR for scanned pages reads English only, takes a few seconds per page, and can misread small print, handwriting, and low-quality scans.",
     "Images and charts are skipped; Markdown Lens does not upload or extract embedded image assets.",
-    "Complex visual tables, multi-column layouts, and precise typography may need manual cleanup.",
+    "Tables with merged cells or ruled layouts, multi-column pages, and precise typography may need manual cleanup.",
     "Password-protected, damaged, or unusually encoded PDFs may not open successfully.",
   ],
   useCases: [
@@ -115,7 +125,7 @@ export const pdfPageConfig = {
     {
       question: "Can it convert a scanned PDF to Markdown?",
       answer:
-        "Not directly. Scanned PDFs contain images rather than selectable text, and Markdown Lens does not perform OCR. Run OCR in a trusted tool first, then convert the resulting text-based PDF.",
+        "Yes. When a PDF has pages with no text layer, Markdown Lens offers to read them with English OCR that runs in your browser, so the scan is never uploaded. Each OCR page is marked with its confidence, and pages with low confidence are listed in the conversion report so you know what to check.",
     },
     {
       question: "Does it extract images from the PDF?",

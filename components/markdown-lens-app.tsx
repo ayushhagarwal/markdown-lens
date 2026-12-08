@@ -284,7 +284,7 @@ export function MarkdownLensApp() {
   const [renameTarget, setRenameTarget] = useState<DocumentRecord | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<DocumentRecord | null>(null);
-  const [ocrTarget, setOcrTarget] = useState<File | null>(null);
+  const [ocrTarget, setOcrTarget] = useState<{ file: File; message: string } | null>(null);
   const [showTrash, setShowTrash] = useState(false);
   const [documentsOpen, setDocumentsOpen] = useState(true);
   const [outlineOpen, setOutlineOpen] = useState(true);
@@ -849,8 +849,7 @@ export function MarkdownLensApp() {
       setJobs((current) => [...current, { id, fileName: file.name, file, state: "queued" }]);
       try {
         if (controller.signal.aborted) throw new ConverterError("cancelled", "Conversion was cancelled.");
-        const isImage = file.type.startsWith("image/");
-        const useOcr = isImage ? await new Promise<boolean>((resolve) => {
+        const askForOcr = (message: string) => new Promise<boolean>((resolve) => {
           if (controller.signal.aborted) {
             resolve(false);
             return;
@@ -865,11 +864,17 @@ export function MarkdownLensApp() {
             controller.signal.removeEventListener("abort", onAbort);
             resolve(value);
           };
-          setOcrTarget(file);
-        }) : false;
+          setOcrTarget({ file, message });
+        });
+        const isImage = file.type.startsWith("image/");
+        const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+        // PDFs are read first; the converter asks for OCR only if it finds scanned pages.
+        let useOcr: boolean | undefined = isImage
+          ? await askForOcr(`Run English OCR on “${file.name}”? The image stays in this browser and is not uploaded.`)
+          : isPdf ? undefined : false;
         if (controller.signal.aborted) throw new ConverterError("cancelled", "Conversion was cancelled.");
         setJobs((current) => current.map((job) => (job.id === id ? { ...job, state: "running" } : job)));
-        const result = await convertLocalFile(
+        const convert = () => convertLocalFile(
           file,
           { ocr: useOcr, tableMode: "html-fallback" },
           {
@@ -879,6 +884,19 @@ export function MarkdownLensApp() {
             },
           },
         );
+        let result: ConversionResult;
+        try {
+          result = await convert();
+        } catch (error) {
+          if (!(error instanceof ConverterError && error.code === "ocr-required")) throw error;
+          setJobs((current) => current.map((job) => (job.id === id ? { ...job, state: "queued", progress: undefined } : job)));
+          useOcr = await askForOcr(
+            `${error.message} Run English OCR on “${file.name}”? The PDF stays in this browser and is not uploaded. OCR takes a few seconds per page.`,
+          );
+          if (controller.signal.aborted) throw new ConverterError("cancelled", "Conversion was cancelled.");
+          setJobs((current) => current.map((job) => (job.id === id ? { ...job, state: "running" } : job)));
+          result = await convert();
+        }
         const results = result.children?.length ? result.children : [result];
         let lastDocument: DocumentRecord | null = null;
         for (const converted of results) lastDocument = await persistConversion(converted);
@@ -2137,7 +2155,7 @@ export function MarkdownLensApp() {
       ) : null}
       {renameTarget ? <RenameDialog value={renameValue} onChange={setRenameValue} onSubmit={() => void submitRename()} onClose={() => setRenameTarget(null)} /> : null}
       {deleteTarget ? <ConfirmDialog title="Delete document permanently?" message={`“${deleteTarget.title}” cannot be recovered after deletion.`} confirmLabel="Delete permanently" onConfirm={() => void confirmDeleteForever()} onClose={() => setDeleteTarget(null)} /> : null}
-      {ocrTarget ? <ConfirmDialog title="Run local OCR?" message={`Run English OCR on “${ocrTarget.name}”? The image stays in this browser and is not uploaded.`} confirmLabel="Run OCR" onConfirm={() => { ocrResolution.current?.(true); ocrResolution.current = null; setOcrTarget(null); }} onClose={() => { ocrResolution.current?.(false); ocrResolution.current = null; setOcrTarget(null); }} /> : null}
+      {ocrTarget ? <ConfirmDialog title="Run local OCR?" message={ocrTarget.message} confirmLabel="Run OCR" onConfirm={() => { ocrResolution.current?.(true); ocrResolution.current = null; setOcrTarget(null); }} onClose={() => { ocrResolution.current?.(false); ocrResolution.current = null; setOcrTarget(null); }} /> : null}
     </div>
   );
 }

@@ -10,34 +10,68 @@ export const pdfConverter: LocalConverter = {
   canConvert(file, hints) {
     return matchesFile(file, this.extensions, this.mimeTypes, hints);
   },
-  async convert(file, _options, context) {
+  async convert(file, options, context) {
     assertFileAllowed(file, context);
-    const { importPdfAsMarkdown, PdfImportError } = await import("@/lib/pdf-import");
+    const { importPdfAsMarkdown, PdfImportError, formatPageList, LOW_OCR_CONFIDENCE } = await import("@/lib/pdf-import");
     try {
       const result = await importPdfAsMarkdown(
         file,
-        ({ currentPage, totalPages }) => {
-          context.onProgress({
-            stage: "pages",
-            current: currentPage,
-            total: totalPages,
-            message: `Converting page ${currentPage} of ${totalPages}…`,
-          });
+        ({ currentPage, totalPages, ocrPercent, loadingOcr }) => {
+          if (loadingOcr) {
+            context.onProgress({ stage: "ocr", message: "Loading local English OCR…" });
+          } else if (ocrPercent !== undefined) {
+            context.onProgress({
+              stage: "ocr",
+              current: currentPage,
+              total: totalPages,
+              message: `Reading scanned page ${currentPage} of ${totalPages} with OCR… ${ocrPercent}%`,
+            });
+          } else {
+            context.onProgress({
+              stage: "pages",
+              current: currentPage,
+              total: totalPages,
+              message: `Converting page ${currentPage} of ${totalPages}…`,
+            });
+          }
         },
         context.limits,
         context.signal,
+        { ocr: options.ocr },
       );
+      const warnings = ["PDF layout is inferred; visually complex tables and multi-column pages should be reviewed."];
+      const lowConfidence = result.ocrPages.filter((page) => page.confidence < LOW_OCR_CONFIDENCE);
+      if (lowConfidence.length > 0) {
+        warnings.push(
+          `${formatPageList(lowConfidence.map((page) => page.pageNumber))} had low OCR confidence (below ${LOW_OCR_CONFIDENCE}%). Check names, numbers and tables against the original.`,
+        );
+      }
+      if (result.unreadPages.length > 0) {
+        warnings.push(
+          options.ocr
+            ? `OCR found no readable English text on ${formatPageList(result.unreadPages).toLowerCase()}.`
+            : `${formatPageList(result.unreadPages)} ${result.unreadPages.length === 1 ? "is a scanned image" : "are scanned images"} and ${result.unreadPages.length === 1 ? "was" : "were"} left empty. Open the PDF again and choose Run OCR to read ${result.unreadPages.length === 1 ? "it" : "them"}.`,
+        );
+      }
+      const statistics: Record<string, number | string> = { pages: result.pageCount, tables: result.tables };
+      if (result.ocrPages.length > 0) {
+        statistics.ocrPages = result.ocrPages.length;
+        statistics.ocrConfidence = `${Math.round(
+          result.ocrPages.reduce((total, page) => total + page.confidence, 0) / result.ocrPages.length,
+        )}%`;
+      }
       return baseResult(file, {
         converterId: this.id,
         detectedFormat: "pdf",
         title: result.title,
         markdown: result.markdown,
-        warnings: ["PDF layout is inferred; visually complex tables and multi-column pages should be reviewed."],
-        statistics: { pages: result.pageCount },
+        warnings,
+        statistics,
+        usedOcr: result.ocrPages.length > 0,
       });
     } catch (error) {
-      if (error instanceof PdfImportError && error.code === "no-text") {
-        throw new ConverterError("ocr-required", error.message, true);
+      if (error instanceof PdfImportError && (error.code === "no-text" || error.code === "ocr-required")) {
+        throw new ConverterError(error.code === "no-text" ? "no-text" : "ocr-required", error.message, true);
       }
       throw error;
     }

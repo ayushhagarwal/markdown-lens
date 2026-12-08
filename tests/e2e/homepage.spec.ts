@@ -20,7 +20,8 @@ test("homepage puts every tool one click away", async ({ page }, testInfo) => {
   await expect(page.getByRole("heading", { level: 2, name: "Send it out" })).toBeVisible();
   await expect(page.getByRole("link", { name: /^Export to Word/ })).toHaveAttribute("href", "/editor?tool=export-word");
   await page.getByRole("searchbox", { name: "Find a tool" }).fill("ocr");
-  await expect(page.locator("#tools li")).toHaveCount(1);
+  await expect(page.locator("#tools li")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /^PDF to Markdown/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Image to Markdown/ })).toBeVisible();
 
   const mainStar = page.locator("main").getByRole("link", { name: "Star on GitHub: Markdown Lens (opens in a new tab)" });
@@ -277,14 +278,14 @@ test("supported formats uses cards on small screens and a table from md up", asy
     await expect(cards).toBeVisible();
     await expect(table).toBeHidden();
     await expect(cards.getByRole("link", { name: "PDF" })).toHaveAttribute("href", "/pdf-to-markdown");
-    await expect(cards).toContainText("Scans require local OCR; complex layout needs review.");
+    await expect(cards).toContainText("Scans use optional local English OCR; complex layout needs review.");
     return;
   }
 
   await expect(table).toBeVisible();
   await expect(cards).toBeHidden();
   await expect(table.getByRole("link", { name: "PDF" })).toHaveAttribute("href", "/pdf-to-markdown");
-  await expect(table).toContainText("Scans require local OCR; complex layout needs review.");
+  await expect(table).toContainText("Scans use optional local English OCR; complex layout needs review.");
 });
 
 test("format landing FAQs show an open/close affordance", async ({ page }) => {

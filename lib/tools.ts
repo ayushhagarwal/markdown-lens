@@ -60,7 +60,7 @@ export type PageTool = ToolBase & { kind: "page"; href: string };
 export type Tool = ImportTool | EditorTool | PageTool;
 
 export const tools: Tool[] = [
-  { id: "pdf", stage: "bring-in", kind: "import", name: "PDF to Markdown", description: "Text-based PDFs, with headings, lists and tables kept.", icon: "pdf", accept: ".pdf", learnMore: "/pdf-to-markdown" },
+  { id: "pdf", stage: "bring-in", kind: "import", name: "PDF to Markdown", description: "Text and scanned PDFs, with headings, lists and tables kept.", keywords: "ocr scan scanned", icon: "pdf", accept: ".pdf", learnMore: "/pdf-to-markdown" },
   { id: "word", stage: "bring-in", kind: "import", name: "Word to Markdown", description: ".docx files with lists, tables and images.", icon: "word", accept: ".docx", learnMore: "/word-to-markdown" },
   { id: "pptx", stage: "bring-in", kind: "import", name: "PowerPoint to Markdown", description: "Each slide becomes a section.", icon: "slides", accept: ".pptx", learnMore: "/pptx-to-markdown" },
   { id: "xlsx", stage: "bring-in", kind: "import", name: "Excel to Markdown", description: "Each sheet becomes a Markdown table.", icon: "sheet", accept: ".xlsx", learnMore: "/excel-to-markdown" },

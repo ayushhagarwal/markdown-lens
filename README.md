@@ -24,7 +24,7 @@ Markdown Lens exists to provide a simple, polished, browser-first Markdown viewe
 - **Clean up AI-generated Markdown** and check headings, lists, tables, and code fences.
 - **Validate Mermaid diagrams and math** alongside the surrounding documentation.
 - **Review changelogs and release notes** in a focused, readable layout.
-- **Convert existing docs** from text-based PDF exports or `.docx` Word files into editable Markdown.
+- **Convert existing docs** from PDF exports, scanned PDFs, or `.docx` Word files into editable Markdown.
 - **Export documentation** by downloading the Markdown or printing the rendered preview to PDF.
 
 ## Features
@@ -37,7 +37,7 @@ Markdown Lens exists to provide a simple, polished, browser-first Markdown viewe
 - Light and dark mode with local preference persistence
 - Local draft autosave using browser `IndexedDB`
 - Simple upload flow for Markdown, text-based PDFs, and Word `.docx` files
-- Local PDF-to-Markdown import for digitally generated PDFs
+- Local PDF-to-Markdown import, with tables rebuilt from aligned columns and optional local English OCR for scanned pages
 - Local Word-to-Markdown import for `.docx` files
 - Local PowerPoint `.pptx`, Excel `.xlsx`, HTML, CSV/TSV, JSON, XML, EPUB, image, and bounded ZIP import
 - Optional local English OCR for PNG, JPEG, WebP, and BMP images

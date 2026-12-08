@@ -47,7 +47,7 @@ describe("filterTools", () => {
   });
 
   test("matches every word of the query across name, description and keywords", () => {
-    expect(filterTools(tools, { query: "ocr" }).map((tool) => tool.id)).toEqual(["image"]);
+    expect(filterTools(tools, { query: "ocr" }).map((tool) => tool.id)).toEqual(["pdf", "image"]);
     expect(filterTools(tools, { query: "  WORD  export " }).map((tool) => tool.id)).toEqual(["export-word"]);
     expect(filterTools(tools, { query: "no such tool" })).toEqual([]);
   });
