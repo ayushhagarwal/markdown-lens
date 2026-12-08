@@ -246,6 +246,34 @@
       "cta_campaign": "",
       "commit": "f6bab16",
       "notes": "Second demand-led article. Finder streak 7, indexing gate 14/17 (82%). The PDF exporter bugs found while measuring (unlabelled black Mermaid boxes, hidden preview exported after import, KaTeX fonts missing, wide tables and long URLs clipped) were fixed before publishing and re-measured. Mermaid arrowheads and line-end markers were fixed on 2026-11-30 and the affected rows re-measured the same day. Remaining limits stated on the page: Mermaid end marks dropped in very large diagrams, no bookmarks, no manual page break, 8 pt table floor. Expect 4-8 weeks before impressions."
+    },
+    {
+      "date": "2026-12-08",
+      "action": "snippet-fix",
+      "slug": "pptx-to-markdown",
+      "url": "https://markdownlens.ayushdev.com/pptx-to-markdown",
+      "target_queries": [
+        "ppt to md",
+        "ppt a md",
+        "convert ppt to md",
+        "ppt to md converter",
+        "ppt to md file",
+        "convertir ppt a md",
+        "de ppt a md",
+        "convert ppt to md file",
+        "ppt to md converter free"
+      ],
+      "baseline": {
+        "impressions": 359,
+        "clicks": 4,
+        "position": 7.9,
+        "window_days": 90,
+        "page": "/pptx-to-markdown",
+        "ctr_28d_after_first_fix": 0.014,
+        "pos_28d_after_first_fix": 8.3
+      },
+      "commit": null,
+      "notes": "Second snippet fix. First fix (2026-11-10) raised impressions 412\u21921253 and position 10.6\u21928.3 per 28 days, but CTR stayed 1.4% (1.7% before). 'ppt to md' (298 impr) is the main query; title now leads with it while stating the input is .pptx (old .ppt must be saved as .pptx first, as the page already says). Old title: 'PPTX to Markdown (MD) Converter \u2013 Free & Private'."
     }
   ]
 }
