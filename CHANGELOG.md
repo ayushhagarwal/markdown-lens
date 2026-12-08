@@ -2,7 +2,7 @@
 
 All notable Markdown Lens changes are documented here.
 
-## Unreleased
+## v2.2.0 - 2026-12-08
 
 ### Added
 
