@@ -4,7 +4,10 @@ import { deleteDB, openDB } from "idb";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import {
   addDocument,
+  announceWorkspaceChange,
   closeWorkspaceDatabase,
+  copyDocument,
+  DocumentConflictError,
   duplicateDocument,
   exportWorkspace,
   getDocument,
@@ -21,6 +24,7 @@ import {
   recordDocumentVersion,
   restoreDocument,
   saveDocument,
+  subscribeToWorkspaceChanges,
 } from "@/lib/workspace/db";
 import { createDocumentRecord, type WorkspaceBackup } from "@/lib/workspace/types";
 
@@ -313,4 +317,47 @@ test("falls back to a usable in-memory workspace when IndexedDB is blocked", asy
     });
     vi.resetModules();
   }
+});
+
+describe("saving from more than one tab", () => {
+  test("refuses to overwrite a document another tab saved since it was read", async () => {
+    const original = await addDocument(createDocumentRecord({ title: "Shared", markdown: "base" }));
+    const fromTabB = await saveDocument({ ...original, markdown: "tab B text" }, { expectedUpdatedAt: original.updatedAt });
+
+    const attempt = saveDocument({ ...original, markdown: "tab A text" }, { expectedUpdatedAt: original.updatedAt });
+    await expect(attempt).rejects.toBeInstanceOf(DocumentConflictError);
+    await expect(attempt).rejects.toMatchObject({ current: { markdown: "tab B text" } });
+    expect((await getDocument(original.id))?.markdown).toBe("tab B text");
+
+    const followUp = await saveDocument({ ...fromTabB, markdown: "tab B again" }, { expectedUpdatedAt: fromTabB.updatedAt });
+    expect(followUp.updatedAt).toBeGreaterThan(fromTabB.updatedAt);
+    expect((await getDocument(original.id))?.markdown).toBe("tab B again");
+  });
+
+  test("copies a document's text into a new document", async () => {
+    const original = await addDocument(createDocumentRecord({ title: "Notes", markdown: "stored" }));
+    const copy = await copyDocument(original, { title: "Notes (edited in another tab)", markdown: "mine" });
+    expect(copy.id).not.toBe(original.id);
+    expect(await getDocument(copy.id)).toMatchObject({ title: "Notes (edited in another tab)", markdown: "mine" });
+    expect((await getDocument(original.id))?.markdown).toBe("stored");
+  });
+
+  test("tells other tabs, but not this one, that documents changed", async () => {
+    const ownTab = vi.fn();
+    const stopOwn = subscribeToWorkspaceChanges(ownTab);
+    vi.resetModules();
+    const otherTab = await import("@/lib/workspace/db");
+    const heard = new Promise<void>((resolve) => {
+      const stop = otherTab.subscribeToWorkspaceChanges(() => {
+        stop();
+        resolve();
+      });
+    });
+
+    announceWorkspaceChange();
+    await heard;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(ownTab).not.toHaveBeenCalled();
+    stopOwn();
+  });
 });

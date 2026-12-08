@@ -71,7 +71,7 @@ Markdown Lens supports the same shortcuts on macOS (`Cmd`) and Windows/Linux
 | --- | --- |
 | Open command palette | `Cmd/Ctrl + K` |
 | Open or convert | `Cmd/Ctrl + O` |
-| New document | `Cmd/Ctrl + N` |
+| New document (installed app only; browsers keep this for a new window) | `Cmd/Ctrl + N` |
 | Find and replace | `Cmd/Ctrl + F` |
 | Save (to the opened file, or download where unsupported) | `Cmd/Ctrl + S` |
 | Save as a new file | `Cmd/Ctrl + Shift + S` |

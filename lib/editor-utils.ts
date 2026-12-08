@@ -21,7 +21,7 @@ export function getDocumentStats(markdown: string) {
   return {
     words,
     characters: markdown.length,
-    minutes: Math.max(1, Math.ceil(words / 220)),
+    minutes: words === 0 ? 0 : Math.max(1, Math.ceil(words / 220)),
   };
 }
 

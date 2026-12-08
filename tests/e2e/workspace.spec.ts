@@ -33,7 +33,7 @@ test("workspace loads and creates a local document", async ({ page }, testInfo) 
   await expect(page.getByRole("link", { name: "Star Markdown Lens on GitHub (opens in a new tab)" })).toHaveAttribute("href", "https://github.com/ayushhagarwal/markdown-lens");
   await expect(page.getByRole("button", { name: "Open or convert", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "New document" }).first().click();
-  await expect(page.getByText("Untitled document")).toBeVisible();
+  await expect(page.getByText("Untitled document").filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByLabel("Markdown editor").first()).toBeVisible();
 });
 
@@ -382,6 +382,8 @@ test("fenced code blocks copy their source and announce success", async ({ page 
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/editor");
   const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
+  // Typing before the workspace has loaded races the welcome document into the editor.
+  await expect(editor).toContainText("Welcome to Markdown Lens");
   await editor.fill("Inline `code` stays inline.\n\n```js\nconst answer = 42;\n```");
   if (testInfo.project.name === "mobile") {
     await page.getByRole("tab", { name: "Preview", exact: true }).click();
@@ -599,14 +601,12 @@ test("share links require explicit consent and preserve existing local drafts", 
   await page.waitForTimeout(600);
   await page.goto(shareUrl);
 
-  const inspectDialog = page.getByRole("dialog", { name: "Inspect shared document?" });
-  await expect(inspectDialog).toContainText("has not been decompressed or parsed");
-  await expect(page.getByRole("dialog", { name: "Open shared document?" })).toHaveCount(0);
-  await inspectDialog.getByRole("button", { name: "Inspect safely" }).click();
   const openDialog = page.getByRole("dialog", { name: "Open shared document?" });
-  await expect(openDialog).toContainText("will not be replaced");
+  await expect(openDialog).toContainText("Shared payload");
+  await expect(openDialog).toContainText("adds a new document");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(editor).toContainText("Existing local draft");
-  await openDialog.getByRole("button", { name: "Open as new document" }).click();
+  await openDialog.getByRole("button", { name: "Open document" }).click();
 
   await expect(editor).toContainText("Shared payload");
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("");
@@ -741,7 +741,9 @@ test("command palette hints match platform modifier", async ({ page }, testInfo)
   await commandsButton.click();
   const commandPalette = page.getByRole("dialog", { name: "Command palette" });
   await expect(commandPalette).toBeVisible();
-  await expect(commandPalette.locator("kbd", { hasText: `${modPrefix}N` })).toBeVisible();
+  await expect(commandPalette.locator("kbd", { hasText: `${modPrefix}O` })).toBeVisible();
+  // Browsers keep Ctrl/⌘ N for a new window, so the palette does not advertise it outside the installed app.
+  await expect(commandPalette.locator("kbd", { hasText: `${modPrefix}N` })).toHaveCount(0);
 });
 
 test("malformed and unsupported share links show safe errors", async ({ page }) => {
@@ -750,10 +752,6 @@ test("malformed and unsupported share links show safe errors", async ({ page }) 
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("");
 
   await page.goto("/editor#v1:not-valid-compressed-data");
-  await page
-    .getByRole("dialog", { name: "Inspect shared document?" })
-    .getByRole("button", { name: "Inspect safely" })
-    .click();
   await expect(page.getByText("This Markdown Lens share link is malformed.")).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("");
 });

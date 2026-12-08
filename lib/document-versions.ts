@@ -1,6 +1,6 @@
 import type { DocumentVersion } from "@/lib/workspace/types";
 
-export const MAX_DOCUMENT_VERSIONS = 4;
+export const MAX_DOCUMENT_VERSIONS = 20;
 export const DOCUMENT_VERSION_INTERVAL_MS = 2 * 60 * 1000;
 const ANCIENT_VERSION_MS = 12 * 60 * 60 * 1000;
 

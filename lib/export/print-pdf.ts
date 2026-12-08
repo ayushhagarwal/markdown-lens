@@ -140,6 +140,14 @@ const printStyles = `
   }
   blockquote > :first-child { margin-top: 0; }
   blockquote > :last-child { margin-bottom: 0; }
+  .markdown-alert { margin: 1rem 0; border-left: 4px solid #0969da; padding: 0.5rem 1rem; }
+  .markdown-alert > :first-child { margin-top: 0; }
+  .markdown-alert > :last-child { margin-bottom: 0; }
+  .markdown-alert-title { margin-bottom: 0.35em; font-weight: 600; color: #0969da; }
+  .markdown-alert-tip { border-left-color: #1a7f37; } .markdown-alert-tip .markdown-alert-title { color: #1a7f37; }
+  .markdown-alert-important { border-left-color: #8250df; } .markdown-alert-important .markdown-alert-title { color: #8250df; }
+  .markdown-alert-warning { border-left-color: #9a6700; } .markdown-alert-warning .markdown-alert-title { color: #9a6700; }
+  .markdown-alert-caution { border-left-color: #cf222e; } .markdown-alert-caution .markdown-alert-title { color: #cf222e; }
   table { width: 100%; border-collapse: collapse; font-size: 0.95em; }
   thead { display: table-header-group; }
   tfoot { display: table-footer-group; }

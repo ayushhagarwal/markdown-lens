@@ -53,7 +53,7 @@ test("homepage puts every tool one click away", async ({ page }, testInfo) => {
 
   const schemas = await page.locator('script[type="application/ld+json"]').allTextContents();
   expect(schemas.join(" ")).not.toContain("FAQPage");
-  expect(schemas.join(" ")).toContain('"softwareVersion":"2.2.0"');
+  expect(schemas.join(" ")).toContain('"softwareVersion":"2.2.1"');
 });
 
 test("trying the sample PDF opens it in the editor", async ({ page }, testInfo) => {
@@ -66,7 +66,7 @@ test("trying the sample PDF opens it in the editor", async ({ page }, testInfo) 
     await expect(handbook).toBeVisible();
     await expect(handbook).toContainText("PDF");
   }
-  await expect(page.getByRole("region", { name: "Preview" })).toContainText("Keep decisions documented.");
+  await expect(page.getByRole("region", { name: "Preview" })).toContainText("Keep decisions written down");
   const warning = page.getByRole("button", { name: "1 warning, review before you export" });
   await expect(warning).toBeVisible();
   await warning.click();

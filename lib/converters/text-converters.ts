@@ -44,8 +44,8 @@ export const markdownConverter: LocalConverter = {
     assertFileAllowed(file, context);
     assertTextFileSize(file, context.limits.maxGeneratedMarkdownChars, "Markdown");
     context.onProgress({ stage: "reading", message: `Opening “${file.name}” locally…` });
+    // An empty .md or .txt is a document someone is about to write, so it opens blank.
     const markdown = await file.text();
-    assertNonEmpty(markdown, "text");
     assertGeneratedMarkdown(markdown, context, "Markdown document");
     return baseResult(file, {
       converterId: this.id,

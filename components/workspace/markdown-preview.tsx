@@ -16,11 +16,6 @@ import {
   type RefObject,
 } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import rehypeKatex from "rehype-katex";
-import rehypeHighlight from "rehype-highlight";
-import rehypeSlug from "rehype-slug";
 import {
   AlertTriangle,
   Check,
@@ -38,10 +33,13 @@ import {
   MAX_MERMAID_SOURCE_CHARACTERS,
   MAX_MERMAID_SVG_CHARACTERS,
 } from "@/lib/markdown-limits";
+import { setMermaidAutoRender, useMermaidAutoRender } from "@/lib/mermaid-preference";
+import { previewRehypePlugins, previewRemarkPlugins, previewRemarkRehypeOptions } from "@/lib/markdown-html";
 import { drawMermaidMarkers } from "@/lib/mermaid-markers";
 import { assertMermaidDiagramSafe, sanitizeMermaidSvg, stripMermaidRemoteResources } from "@/lib/mermaid-security";
 
 let mermaidRenderQueue: Promise<void> = Promise.resolve();
+
 
 export function MarkdownPreview({
   markdown,
@@ -123,12 +121,9 @@ export function MarkdownPreview({
   return (
     <div ref={previewRef} className={compact ? "print-area markdown-body w-full" : "print-area markdown-body mx-auto w-full max-w-[860px] px-7 pb-24 pt-6 lg:px-9"}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[
-          [rehypeKatex, { throwOnError: false, strict: false }],
-          rehypeHighlight,
-          rehypeSlug,
-        ]}
+        remarkPlugins={previewRemarkPlugins}
+        remarkRehypeOptions={previewRemarkRehypeOptions}
+        rehypePlugins={previewRehypePlugins}
         components={components}
       >
         {markdown}
@@ -312,12 +307,14 @@ function extractText(value: React.ReactNode): string {
 
 function MermaidDiagram({ code, theme }: { code: string; theme: "light" | "dark" }) {
   const [request, setRequest] = useState(0);
-  const [state, setState] = useState<{ status: "idle" | "loading" | "ready" | "error"; svg?: string; error?: string }>({
+  const autoRender = useMermaidAutoRender();
+  const [renderState, setState] = useState<{ status: "idle" | "loading" | "ready" | "error"; svg?: string; error?: string }>({
     status: "idle",
   });
+  const state = renderState.status === "idle" && autoRender ? { status: "loading" as const } : renderState;
 
   useEffect(() => {
-    if (request === 0) return;
+    if (request === 0 && !autoRender) return;
     let cancelled = false;
     const render = async () => {
       assertMermaidSourceBudget(code);
@@ -354,11 +351,11 @@ function MermaidDiagram({ code, theme }: { code: string; theme: "light" | "dark"
     return () => {
       cancelled = true;
     };
-  }, [code, request, theme]);
+  }, [autoRender, code, request, theme]);
   if (state.status === "idle") {
     return (
-      <div className="not-prose my-5 flex items-center justify-between gap-3 border border-border bg-muted px-4 py-3 text-sm text-muted-foreground">
-        <span>Mermaid diagram is paused until you choose to render it.</span>
+      <div className="not-prose my-5 flex flex-wrap items-center gap-x-3 gap-y-2 border border-border bg-muted px-4 py-3 text-sm text-muted-foreground">
+        <span className="mr-auto">Mermaid diagram is paused until you choose to render it.</span>
         <button
           type="button"
           onClick={() => {
@@ -369,6 +366,13 @@ function MermaidDiagram({ code, theme }: { code: string; theme: "light" | "dark"
         >
           <Play className="h-3.5 w-3.5" aria-hidden />
           Render diagram
+        </button>
+        <button
+          type="button"
+          onClick={() => setMermaidAutoRender(true)}
+          className="shrink-0 rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          Always render
         </button>
       </div>
     );

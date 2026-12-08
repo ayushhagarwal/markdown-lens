@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight, BookOpen, FilePlus, Files, FileText, LayoutGrid, Search, ShieldCheck, X } from "lucide-react";
 import { BrandIcon } from "@/components/brand-icon";
@@ -14,6 +14,17 @@ import { filterTools, toolHref, toolStages, tools, type Tool, type ToolStageId }
 import { cn } from "@/lib/utils";
 
 type StageFilter = ToolStageId | "all";
+
+/** "⌘K" on Apple devices, "Ctrl K" elsewhere. Starts as "Ctrl K" to match the server render. */
+const noSubscription = () => () => {};
+
+function useCommandShortcutLabel() {
+  return useSyncExternalStore(
+    noSubscription,
+    () => (/Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent) ? "⌘K" : "Ctrl K"),
+    () => "Ctrl K",
+  );
+}
 
 const focusRing = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
@@ -86,6 +97,7 @@ export function Workbench({ children, footer }: { children: ReactNode; footer: R
 }
 
 function WorkbenchRail({ stage, onPickStage, onFindTool }: { stage: StageFilter; onPickStage: (stage: StageFilter) => void; onFindTool: () => void }) {
+  const shortcut = useCommandShortcutLabel();
   const railItem = cn("flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-muted hover:text-foreground", focusRing, "focus-visible:ring-offset-surface");
   return (
     <aside aria-label="Markdown Lens tools" className="sticky top-0 hidden h-dvh w-72 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-surface p-3 lg:flex">
@@ -97,10 +109,11 @@ function WorkbenchRail({ stage, onPickStage, onFindTool }: { stage: StageFilter;
         <ThemeToggle />
       </div>
 
-      <button type="button" onClick={onFindTool} className={cn("flex h-10 items-center gap-2.5 rounded-lg border border-border bg-panel px-3 text-sm text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground", focusRing)}>
+      {/* Jumps to the one search field above the tool grid, so it reads as navigation, not a second search box. */}
+      <button type="button" onClick={onFindTool} className={cn(railItem, "text-muted-foreground")}>
         <Search className="h-4 w-4 shrink-0" aria-hidden />
         <span className="flex-1 text-left">Find a tool</span>
-        <kbd className="text-[11px]">Ctrl K</kbd>
+        <kbd className="text-[11px]">{shortcut}</kbd>
       </button>
 
       <h2 className="mt-5 mb-1 px-3 font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">Workflow</h2>
@@ -165,15 +178,15 @@ function DropZone() {
   return (
     <section aria-labelledby="start-title" className="relative isolate overflow-hidden rounded-3xl border-2 border-dashed border-border bg-panel/60 px-6 py-10 sm:px-10 sm:py-12">
       <div className="backdrop-glow -top-96! opacity-60" aria-hidden />
-      <div className="relative z-10 grid items-center gap-10 lg:grid-cols-[1.4fr_1fr]">
+      <div className="relative z-10 grid items-center gap-10 xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,1fr)]">
         <div>
           <p className="eyebrow">Free, private Markdown editor and converter</p>
           <h1 id="start-title" className="display mt-4 text-[clamp(2.2rem,4.6vw,3.6rem)] leading-[1.05]">Drop a file. Get editable Markdown.</h1>
           <p className="mt-5 max-w-xl text-pretty text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
             PDF, Word, PowerPoint, Excel, HTML, EPUB, data, images and ZIPs convert right here, then open beside a live
-            GitHub-style preview. Drop a file anywhere on this page.
+            GitHub-style preview.<span className="hidden [@media(pointer:fine)]:inline"> Drop a file anywhere on this page.</span>
           </p>
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <ConvertFileButton className={cn("btn-primary group h-12 px-6 text-base", focusRing)}>
               Choose a file
               <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" aria-hidden />
@@ -182,17 +195,17 @@ function DropZone() {
             <Link href="/editor?tool=new" className={cn("btn-ghost h-12 px-5 text-base", focusRing)}>Start writing</Link>
           </div>
         </div>
-        <nav aria-label="Popular converters" className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+        <nav aria-label="Popular converters" className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-3">
           {converterLinks.map((link) => (
             <Link
               key={link.href}
               href={link.href}
-              className={cn("flex h-11 items-center justify-center rounded-xl border border-border bg-surface font-mono text-xs text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground", focusRing)}
+              className={cn("flex h-11 min-w-0 items-center justify-center rounded-xl border border-border bg-surface px-2 text-center font-mono text-xs text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground", focusRing)}
             >
               {link.label}
             </Link>
           ))}
-          <Link href="/supported-formats" className={cn("col-span-full flex h-11 items-center justify-center gap-1.5 rounded-xl text-xs font-medium text-accent hover:underline sm:col-span-2", focusRing)}>
+          <Link href="/supported-formats" className={cn("col-span-full flex h-11 items-center justify-center gap-1.5 rounded-xl text-xs font-medium text-accent hover:underline", focusRing)}>
             Every supported format
             <ArrowRight className="h-3.5 w-3.5" aria-hidden />
           </Link>
@@ -268,10 +281,12 @@ function ToolBrowser({
   onQuery: (query: string) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
 }) {
+  const shortcut = useCommandShortcutLabel();
   const visible = useMemo(() => filterTools(tools, { stage: query ? "all" : stage, query }), [stage, query]);
   const current = toolStages.find((item) => item.id === stage);
   const heading = query ? `Tools matching “${query.trim()}”` : current?.heading ?? "Everything Markdown Lens can do";
-  const blurb = query ? `${visible.length} ${visible.length === 1 ? "tool" : "tools"} found.` : current?.blurb ?? "Pick a tool, or drop a file anywhere on this page.";
+  const blurb = query ? `${visible.length} ${visible.length === 1 ? "tool" : "tools"} found.` : current?.blurb ?? "Pick a tool to get started.";
+  const dropHint = !query && !current;
   const pill = (active: boolean) =>
     cn(
       "h-9 shrink-0 rounded-full border px-3.5 text-sm transition-colors",
@@ -284,7 +299,7 @@ function ToolBrowser({
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h2 id="tools-title" className="heading text-2xl sm:text-3xl">{heading}</h2>
-          <p className="mt-2 text-sm text-muted-foreground" aria-live="polite">{blurb}</p>
+          <p className="mt-2 text-sm text-muted-foreground" aria-live="polite">{blurb}{dropHint ? <span className="hidden [@media(pointer:fine)]:inline"> Or drop a file anywhere on this page.</span> : null}</p>
         </div>
         <label className="relative block w-full lg:w-72">
           <span className="sr-only">Find a tool</span>
@@ -331,7 +346,7 @@ function ToolBrowser({
         </ul>
       ) : (
         <p className="mt-6 rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-          No tool matches that. Try another word, or <Link href="/editor" className="link-underline">open the editor</Link> and press Ctrl K for every command.
+          No tool matches that. Try another word, or <Link href="/editor" className="link-underline">open the editor</Link> and press {shortcut} for every command.
         </p>
       )}
     </>

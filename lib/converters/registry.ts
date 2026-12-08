@@ -64,7 +64,7 @@ export async function convertLocalFile(
   if (!converter) {
     throw new ConverterError(
       "unsupported",
-      `“${file.name}” is not supported. Open the format guide to see local conversion options.`,
+      `“${file.name}” isn’t a file type Markdown Lens can open.`,
     );
   }
   const startedAt = performance.now();
@@ -105,7 +105,9 @@ async function convertArchive(file: File, options: ConversionOptions, context: C
       continue;
     }
     try {
-      children.push(await converter.convert(nestedFile, options, context));
+      const child = await converter.convert(nestedFile, options, context);
+      if (child.markdown.trim()) children.push(child);
+      else warnings.push(`Empty file skipped: ${path}`);
     } catch (error) {
       warnings.push(`${path}: ${error instanceof Error ? error.message : "conversion failed"}`);
     }

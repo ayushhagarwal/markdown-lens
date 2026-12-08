@@ -1,16 +1,40 @@
-const SAMPLE_PDF_TEXT = ["Sample handbook", "Overview", "Keep decisions documented."];
+type SampleLine = { text: string; x: number; y: number; size: number };
+
+/** A one-page handbook that shows what the converter keeps: headings, a list and a table. */
+const SAMPLE_LINES: SampleLine[] = [
+  { text: "Sample handbook", x: 72, y: 720, size: 24 },
+  { text: "This PDF was converted on your device. Nothing was uploaded.", x: 72, y: 690, size: 11 },
+  { text: "Overview", x: 72, y: 652, size: 19 },
+  { text: "Keep decisions written down so the next person can follow them.", x: 72, y: 628, size: 11 },
+  { text: "Checklist", x: 72, y: 590, size: 19 },
+  { text: "- Write the decision and the reason behind it.", x: 72, y: 566, size: 11 },
+  { text: "- Link the ticket or thread where it was made.", x: 72, y: 550, size: 11 },
+  { text: "- Review it again after a month.", x: 72, y: 534, size: 11 },
+  { text: "Owners", x: 72, y: 496, size: 19 },
+  { text: "Area", x: 72, y: 472, size: 11 },
+  { text: "Owner", x: 220, y: 472, size: 11 },
+  { text: "Review", x: 360, y: 472, size: 11 },
+  { text: "Product", x: 72, y: 456, size: 11 },
+  { text: "Priya", x: 220, y: 456, size: 11 },
+  { text: "Monthly", x: 360, y: 456, size: 11 },
+  { text: "Engineering", x: 72, y: 440, size: 11 },
+  { text: "Sam", x: 220, y: 440, size: 11 },
+  { text: "Weekly", x: 360, y: 440, size: 11 },
+  { text: "Support", x: 72, y: 424, size: 11 },
+  { text: "Alex", x: 220, y: 424, size: 11 },
+  { text: "Quarterly", x: 360, y: 424, size: 11 },
+];
+
+const SAMPLE_PDF_TEXT = SAMPLE_LINES.map((line) => line.text);
+
+function pdfString(text: string) {
+  return `(${text.replace(/[\\()]/g, (character) => `\\${character}`)})`;
+}
 
 export function createSamplePdfBytes() {
   const content = [
     "BT",
-    "/F1 22 Tf",
-    "72 720 Td",
-    "(Sample handbook) Tj",
-    "/F1 12 Tf",
-    "0 -32 Td",
-    "(Overview) Tj",
-    "0 -20 Td",
-    "(Keep decisions documented.) Tj",
+    ...SAMPLE_LINES.map((line) => `/F1 ${line.size} Tf 1 0 0 1 ${line.x} ${line.y} Tm ${pdfString(line.text)} Tj`),
     "ET",
   ].join("\n");
 

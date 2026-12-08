@@ -4,7 +4,7 @@ import { memo, useCallback, useMemo, useRef } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { markdown as markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { getSearchQuery, openSearchPanel, searchPanelOpen } from "@codemirror/search";
+import { getSearchQuery, openSearchPanel } from "@codemirror/search";
 import { Prec, type Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
@@ -143,10 +143,11 @@ export const MarkdownEditor = memo(function MarkdownEditor({
   onPasteImagesRef.current = onPasteImages;
   const handleUpdate = useCallback(
     (update: ViewUpdate) => {
+      // onCursorChange must not re-render the workspace (see CursorStatus); it runs on every move.
       if (!update.selectionSet && !update.docChanged) return;
-      if (searchPanelOpen(update.startState) || searchPanelOpen(update.state)) return;
-      if (getSearchQuery(update.startState).search || getSearchQuery(update.state).search) return;
-      if (!update.docChanged) return;
+      // The workspace mounts a desktop and a mobile editor and syncs text into both; only the
+      // one being used may report, or the hidden one's cursor (left at 1:1) wins every keystroke.
+      if (!update.view.hasFocus) return;
       const head = update.state.selection.main.head;
       const line = update.state.doc.lineAt(head);
       onCursorChange({ line: line.number, column: head - line.from + 1 });

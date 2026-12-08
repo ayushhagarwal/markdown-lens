@@ -789,6 +789,35 @@ section ::-webkit-scrollbar-thumb:hover {
   color: hsl(var(--panel-foreground));
 }
 
+/* GitHub alerts: > [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION] */
+.markdown-body .markdown-alert {
+  --alert: #0969da;
+  margin: 1.05rem 0;
+  border-left: 3px solid var(--alert);
+  padding: 0.5rem 1rem;
+  color: hsl(var(--panel-foreground));
+}
+
+.markdown-body .markdown-alert > :first-child { margin-top: 0; }
+.markdown-body .markdown-alert > :last-child { margin-bottom: 0; }
+
+.markdown-body .markdown-alert-title {
+  margin-bottom: 0.35rem;
+  color: var(--alert);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.markdown-body .markdown-alert-tip { --alert: #1a7f37; }
+.markdown-body .markdown-alert-important { --alert: #8250df; }
+.markdown-body .markdown-alert-warning { --alert: #9a6700; }
+.markdown-body .markdown-alert-caution { --alert: #cf222e; }
+.dark .markdown-body .markdown-alert-note { --alert: #4493f8; }
+.dark .markdown-body .markdown-alert-tip { --alert: #3fb950; }
+.dark .markdown-body .markdown-alert-important { --alert: #ab7df8; }
+.dark .markdown-body .markdown-alert-warning { --alert: #d29922; }
+.dark .markdown-body .markdown-alert-caution { --alert: #f85149; }
+
 .markdown-body table {
   display: block;
   width: max-content;

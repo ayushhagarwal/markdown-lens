@@ -80,7 +80,7 @@ export const tools: Tool[] = [
 
   { id: "lint", stage: "check", kind: "editor", tool: "lint", name: "Markdown issues", description: "Find broken links, heading jumps and more. Fix all at once.", icon: "check", keywords: "lint format fix" },
   { id: "compare", stage: "check", kind: "editor", tool: "compare", name: "Compare documents", description: "A side-by-side diff of two documents.", icon: "diff", keywords: "diff" },
-  { id: "versions", stage: "check", kind: "editor", tool: "versions", name: "Version history", description: "Go back to any locally saved version.", icon: "history", keywords: "restore undo snapshot" },
+  { id: "versions", stage: "check", kind: "editor", tool: "versions", name: "Version history", description: "Go back to an earlier snapshot saved in this browser.", icon: "history", keywords: "restore undo snapshot" },
 
   { id: "export-word", stage: "ship", kind: "editor", tool: "export-word", name: "Export to Word", description: "A .docx with real heading styles and tables.", icon: "file-down", keywords: "docx" },
   { id: "export-pdf", stage: "ship", kind: "editor", tool: "export-pdf", name: "Save as PDF", description: "Choose paper size, margins and page numbers.", icon: "printer", keywords: "print" },

@@ -2,6 +2,33 @@
 
 All notable Markdown Lens changes are documented here.
 
+## v2.2.1 - 2026-12-08
+
+A stability release: fixes for problems found while using Markdown Lens as a new user.
+
+### Changed
+
+- Up to 20 versions of each document are kept on this device, up from 4.
+- Opening a share link takes one plain-language dialog that shows the title and length and leaves your other documents as they are.
+- Command search also matches keywords, so "pdf" or "docx" finds Open or convert. A command turns automatic diagram rendering on or off.
+- The sample PDF is a short handbook with headings, a list and a table, so it shows what a conversion produces.
+- The conversion report uses plain labels (converter name, time, unpacked size).
+- The home page shows ⌘K on Mac and Ctrl K elsewhere. ⌘/Ctrl N is only advertised in the installed app, because browsers keep it for a new window.
+
+### Fixed
+
+- Two open tabs no longer overwrite each other. Changes saved in one tab appear in the other, and if both edited the same document, the second save is kept as a copy titled "(edited in another tab)".
+- The preview renders GitHub-safe raw HTML (`<br>`, `<details>`, `<kbd>` and similar), GitHub alerts (`> [!NOTE]`, `[!WARNING]` and the rest) and links to footnotes and headings, and hides HTML comments. PDF and HTML exports style alerts too.
+- The Ln/Col indicator follows the cursor again.
+- PDFs only warn when tables were rebuilt from the page layout, not on every file.
+- Failed imports name the file, show a toast, link to the supported formats, and only offer Retry when retrying can help. Empty Markdown files open as blank documents.
+- A "Create share link" dialog no longer stays open behind a newly opened shared document.
+- "Always render" keeps Mermaid diagrams rendering after a reload.
+- An empty document no longer shows "1 min read".
+- Switching between light and dark mode is instant instead of fading over about a second.
+- Home page format chips keep a tidy grid between 1024 and 1280 px and "PowerPoint" fits its chip. The tool search appears once, and touch devices are no longer told to drop files.
+- On phones the editor shows the document title, the commands button uses a search icon, and Ln/Col is hidden.
+
 ## v2.2.0 - 2026-12-08
 
 ### Added

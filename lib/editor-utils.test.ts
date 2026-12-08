@@ -13,6 +13,7 @@ describe("editor utilities", () => {
     expect(getDocumentTitle(markdown)).toBe("Release Notes");
     expect(toFileName(getDocumentTitle(markdown))).toBe("release-notes");
     expect(getDocumentStats(markdown)).toMatchObject({ words: 6, characters: markdown.length, minutes: 1 });
+    expect(getDocumentStats("")).toMatchObject({ words: 0, minutes: 0 });
   });
 
   test("creates safe, deterministic, case-insensitive unique asset filenames", () => {

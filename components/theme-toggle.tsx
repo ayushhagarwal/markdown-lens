@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
+import { applyTheme, type Theme } from "@/lib/apply-theme";
 
-type Theme = "light" | "dark";
 
 const THEME_KEY = "markdown-lens:theme";
 
@@ -17,16 +17,14 @@ export function ThemeToggle() {
 
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTheme(resolvedTheme);
-    document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
-    document.documentElement.style.colorScheme = resolvedTheme;
+    applyTheme(resolvedTheme);
   }, []);
 
   function toggleTheme() {
     const nextTheme = theme === "dark" ? "light" : "dark";
     setTheme(nextTheme);
     localStorage.setItem(THEME_KEY, nextTheme);
-    document.documentElement.classList.toggle("dark", nextTheme === "dark");
-    document.documentElement.style.colorScheme = nextTheme;
+    applyTheme(nextTheme);
   }
 
   return (

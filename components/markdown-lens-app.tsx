@@ -59,7 +59,9 @@ import { clipboardImageFiles } from "@/lib/clipboard-images";
 import { conversionWarningLabel, documentFormatLabel } from "@/lib/document-format";
 import { documentListEmptyState } from "@/lib/document-list";
 import { documentMatchSnippet } from "@/lib/document-search";
-import { versionTimeLabel } from "@/lib/document-versions";
+import { applyTheme, type Theme } from "@/lib/apply-theme";
+import { filterCommands } from "@/lib/command-search";
+import { DOCUMENT_VERSION_INTERVAL_MS, MAX_DOCUMENT_VERSIONS, versionTimeLabel } from "@/lib/document-versions";
 import { conversionProgressPercent } from "@/lib/import-progress";
 import { activeHeadingId, pairedScrollOffset } from "@/lib/scroll-sync";
 import { addPendingImports, consumePendingExample, consumePendingImports } from "@/lib/pending-import";
@@ -69,6 +71,9 @@ import { cn } from "@/lib/utils";
 import { BrandIcon } from "@/components/brand-icon";
 import { GithubIcon } from "@/components/github-icon";
 import { Notice, type ToastTone } from "@/components/workspace/toast";
+import { createCursorStore, CursorStatus } from "@/components/workspace/cursor-status";
+import { conversionReportFacts, conversionWarnings } from "@/lib/conversion-report";
+import { setMermaidAutoRender, useMermaidAutoRender } from "@/lib/mermaid-preference";
 import {
   DialogShell,
   dialogCancelButton,
@@ -83,6 +88,8 @@ import { siteConfig } from "@/lib/site";
 import {
   addDocument,
   addDocumentWithAssets,
+  copyDocument,
+  DocumentConflictError,
   duplicateDocument,
   exportWorkspace,
   getDocumentAssets,
@@ -96,6 +103,7 @@ import {
   recordDocumentVersion,
   restoreDocument,
   saveDocument,
+  subscribeToWorkspaceChanges,
   subscribeToWorkspaceStorage,
   type WorkspaceStorageStatus,
 } from "@/lib/workspace/db";
@@ -169,7 +177,6 @@ const MarkdownPreview = dynamic(
   { ssr: false, loading: () => <PanelLoading label="Loading preview" /> },
 );
 
-type Theme = "light" | "dark";
 type SaveState = "saved" | "saving" | "error";
 type MobilePane = "documents" | "editor" | "preview" | "outline";
 
@@ -186,6 +193,8 @@ type ImportJob = {
   state: "queued" | "running" | "completed" | "failed" | "cancelled";
   progress?: ConverterProgress;
   error?: string;
+  /** Why it failed; decides whether Retry or the format guide is offered. */
+  failure?: "unsupported" | "retryable" | "final";
 };
 type ShareLinkPreview = {
   url: string;
@@ -305,7 +314,7 @@ export function MarkdownLensApp() {
   const [activeHeadingIdState, setActiveHeadingId] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>("editor");
   const [splitRatio, setSplitRatio] = useState(50);
-  const [cursor, setCursor] = useState({ line: 1, column: 1 });
+  const [cursorStore] = useState(createCursorStore);
   const [jobs, setJobs] = useState<ImportJob[]>([]);
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
   const [commandOpen, setCommandOpen] = useState(false);
@@ -357,12 +366,21 @@ export function MarkdownLensApp() {
   const pasteImagesRef = useRef<(files: File[]) => Promise<string[]>>(async () => []);
   const handlePasteImages = useCallback((files: File[]) => pasteImagesRef.current(files), []);
   const persistActiveDraftRef = useRef<(() => Promise<DocumentRecord | null | undefined>) | null>(null);
+  /** A copy just made to keep this tab's edits after a cross-tab conflict; the editor already shows its text. */
+  const conflictCopyIdRef = useRef<string | null>(null);
+  /** Latest editor text and active record, for handlers that outlive a render. */
+  const latestDraftRef = useRef<{ markdown: string; activeDocument: DocumentRecord | undefined }>({
+    markdown: "",
+    activeDocument: undefined,
+  });
   const importFilesRef = useRef<(files: File[]) => Promise<void>>(async () => undefined);
   const readyRef = useRef(false);
   const themeExplicit = useRef(false);
   const { active: fileDragActive, reset: resetFileDrag, dragProps } = useFileDrag();
   const deferredMarkdown = useDeferredValue(markdown);
   const [modPrefix, setModPrefix] = useState("Ctrl+");
+  const [installedApp, setInstalledApp] = useState(false);
+  const mermaidAutoRender = useMermaidAutoRender();
   const noticeToneRef = useRef<ToastTone | undefined>(undefined);
   const starTimers = useRef(new Set<number>());
   const closeNotice = useCallback(() => setNotice(null), []);
@@ -394,6 +412,7 @@ export function MarkdownLensApp() {
   }, []);
   useEffect(() => {
     setModPrefix(commandModPrefix());
+    setInstalledApp(window.matchMedia("(display-mode: standalone)").matches);
   }, []);
 
   useEffect(() => {
@@ -450,14 +469,40 @@ export function MarkdownLensApp() {
     try {
       const inferredTitle = activeDocument.title === "Untitled document" ? getDocumentTitle(markdown) : activeDocument.title;
       const previousMarkdown = activeDocument.markdown;
-      const saved = await saveDocument({ ...activeDocument, title: inferredTitle, markdown });
+      const saved = await saveDocument(
+        { ...activeDocument, title: inferredTitle, markdown },
+        { expectedUpdatedAt: activeDocument.updatedAt },
+      );
       setDocuments((current) => current.map((document) => (document.id === saved.id ? saved : document)));
       if (previousMarkdown !== markdown) {
         setVersions(await recordDocumentVersion(saved.id, previousMarkdown, saved.updatedAt));
       }
       setSaveState("saved");
       return saved;
-    } catch {
+    } catch (error) {
+      if (error instanceof DocumentConflictError) {
+        // Another tab saved this document first. Keep both: theirs stays, ours becomes a copy.
+        try {
+          const copy = await copyDocument(activeDocument, {
+            title: `${activeDocument.title} (edited in another tab)`,
+            markdown,
+          });
+          conflictCopyIdRef.current = copy.id;
+          setDocuments((current) => [
+            copy,
+            ...current.map((document) => (document.id === error.current.id ? error.current : document)),
+          ]);
+          setActiveId(copy.id);
+          setSaveState("saved");
+          setNotice({
+            message: `“${activeDocument.title}” was also changed in another tab. Your edits here are kept in “${copy.title}”.`,
+            tone: "info",
+          });
+          return copy;
+        } catch {
+          // Fall through to the generic save error.
+        }
+      }
       setSaveState("error");
       setNotice({ message: "This draft could not be saved. Export a workspace backup before leaving the page.", tone: "error" });
       return null;
@@ -465,6 +510,7 @@ export function MarkdownLensApp() {
   }, [activeDocument, markdown, ready]);
 
   const updateMarkdown = useCallback((nextMarkdown: string) => {
+    latestDraftRef.current = { ...latestDraftRef.current, markdown: nextMarkdown };
     setMarkdown(nextMarkdown);
     if (!activeDocument || activeDocument.title !== "Untitled document") return;
     const inferredTitle = getDocumentTitle(nextMarkdown);
@@ -477,6 +523,49 @@ export function MarkdownLensApp() {
   useEffect(() => {
     persistActiveDraftRef.current = persistActiveDraft;
   }, [persistActiveDraft]);
+
+  useEffect(() => {
+    latestDraftRef.current = { markdown, activeDocument };
+  }, [activeDocument, markdown]);
+
+  // Another tab saved, trashed, added or deleted documents: reload them. The open
+  // document follows the other tab only while it has no unsaved edits here; with
+  // unsaved edits the old record stays as the save base, so the next autosave
+  // reports a conflict instead of overwriting the other tab's text.
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    let queue: Promise<void> = Promise.resolve();
+    const reload = async () => {
+      const records = await listDocuments({ includeDeleted: true });
+      if (cancelled) return;
+      const { markdown: draft, activeDocument: local } = latestDraftRef.current;
+      const dirty = local !== undefined && local.markdown !== draft;
+      const stored = local ? records.find((record) => record.id === local.id) : undefined;
+      if (local && dirty) {
+        setDocuments(stored ? records.map((record) => (record.id === local.id ? local : record)) : [local, ...records]);
+        return;
+      }
+      setDocuments(records);
+      if (!local) return;
+      if (stored && stored.deletedAt === undefined) {
+        if (stored.markdown !== draft) setMarkdown(stored.markdown);
+        return;
+      }
+      if (!stored) {
+        const next = records.find((record) => record.deletedAt === undefined);
+        setActiveId(next?.id ?? null);
+        setMarkdown(next?.markdown ?? "");
+      }
+    };
+    const unsubscribe = subscribeToWorkspaceChanges(() => {
+      queue = queue.then(reload, reload);
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [ready]);
 
   useEffect(() => {
     const unsubscribe = subscribeToWorkspaceStorage((status) => {
@@ -573,6 +662,12 @@ export function MarkdownLensApp() {
 
   useEffect(() => {
     if (!activeDocument) return;
+    if (conflictCopyIdRef.current === activeDocument.id) {
+      // The copy holds a snapshot; keystrokes typed while it was saved are newer and autosave next.
+      conflictCopyIdRef.current = null;
+      return;
+    }
+    cursorStore.set({ line: 1, column: 1 });
     setMarkdown(activeDocument.markdown);
     // Selection owns the editor source; autosave updates must not reset it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -642,8 +737,7 @@ export function MarkdownLensApp() {
     const stored = readLocalPreference(THEME_KEY);
     const apply = (next: Theme) => {
       setTheme(next);
-      document.documentElement.classList.toggle("dark", next === "dark");
-      document.documentElement.style.colorScheme = next;
+      applyTheme(next);
     };
     if (stored === "light" || stored === "dark") {
       themeExplicit.current = true;
@@ -919,10 +1013,20 @@ export function MarkdownLensApp() {
         setJobs((current) =>
           current.map((job) =>
             job.id === id
-              ? { ...job, state: cancelled ? "cancelled" : "failed", error: error instanceof Error ? error.message : "Conversion failed." }
+              ? {
+                  ...job,
+                  state: cancelled ? "cancelled" : "failed",
+                  error: error instanceof Error ? error.message : "Conversion failed.",
+                  failure: importFailureKind(error),
+                }
               : job,
           ),
         );
+        if (!cancelled) {
+          // The job list sits in the Documents panel, which may be closed or off screen on mobile.
+          const reason = error instanceof Error ? error.message : "Conversion failed.";
+          setNotice({ message: reason.includes(file.name) ? reason : `Couldn’t open “${file.name}”. ${reason}`, tone: "error" });
+        }
       } finally {
         abortControllers.current.delete(id);
       }
@@ -1212,24 +1316,21 @@ export function MarkdownLensApp() {
     }
   }
 
-  function inspectPendingSharedDocument() {
+  // A share link arrived: decode it (bounded, text only, nothing rendered) so one
+  // dialog can show what it is. It becomes a document only if the user opens it.
+  useEffect(() => {
     if (pendingShareFragment === null) return;
+    setShareLink(null);
     try {
       const sharedMarkdown = readShareFragment(pendingShareFragment.fragment);
       if (sharedMarkdown === null) throw new Error("This Markdown Lens share link is malformed.");
-      setPendingShareFragment(null);
       setPendingSharedMarkdown(sharedMarkdown);
     } catch (error) {
-      setPendingShareFragment(null);
       setNotice({ message: error instanceof Error ? error.message : "The shared document could not be opened.", tone: "error" });
       clearShareFragment();
     }
-  }
-
-  function dismissPendingShareFragment() {
     setPendingShareFragment(null);
-    clearShareFragment();
-  }
+  }, [pendingShareFragment]);
 
   async function openSharedDocument() {
     if (pendingSharedMarkdown === null) return;
@@ -1327,13 +1428,10 @@ export function MarkdownLensApp() {
 
   function toggleTheme() {
     themeExplicit.current = true;
-    setTheme((current) => {
-      const next = current === "dark" ? "light" : "dark";
-      writeLocalPreference(THEME_KEY, next);
-      document.documentElement.classList.toggle("dark", next === "dark");
-      document.documentElement.style.colorScheme = next;
-      return next;
-    });
+    const next = theme === "dark" ? "light" : "dark";
+    writeLocalPreference(THEME_KEY, next);
+    setTheme(next);
+    applyTheme(next);
   }
 
   function navigateToHeading(id: string) {
@@ -1461,26 +1559,28 @@ export function MarkdownLensApp() {
     }
   }
 
-  const commands = [
-      { label: "Show all tools", action: () => setToolsOpen(true) },
-      { label: "New document", hint: `${modPrefix}N`, action: () => void createNewDocument() },
-      { label: "Open or convert", hint: `${modPrefix}O`, action: () => openFilePicker() },
-      { label: "Try a sample PDF", action: () => void importFiles([createSamplePdfFile()]) },
-      { label: "Find and replace", hint: `${modPrefix}F`, action: () => editorActions.current?.openSearch() },
+  const commands: Array<{ label: string; hint?: string; keywords?: string; action: () => void }> = [
+      { label: "Show all tools", keywords: "help features", action: () => setToolsOpen(true) },
+      // Browsers keep Ctrl/⌘ N for a new window; only the installed app receives it.
+      { label: "New document", hint: installedApp ? `${modPrefix}N` : undefined, keywords: "create blank write", action: () => void createNewDocument() },
+      { label: "Open or convert", hint: `${modPrefix}O`, keywords: "import upload file pdf word docx powerpoint pptx excel xlsx html epub csv json xml image ocr zip", action: () => openFilePicker() },
+      { label: "Try a sample PDF", keywords: "demo example", action: () => void importFiles([createSamplePdfFile()]) },
+      { label: "Find and replace", hint: `${modPrefix}F`, keywords: "search regex", action: () => editorActions.current?.openSearch() },
       { label: focusMode ? "Leave focus layout" : "Focus layout", action: toggleFocus },
       { label: "Show Documents", action: () => { leaveFocus(); setDocumentsOpen(true); } },
       { label: "Show Outline", action: () => { leaveFocus(); setOutlineOpen(true); } },
       { label: "Reset editor and preview split", action: resetSplitRatio },
-      { label: "Show local versions", action: () => setVersionsOpen(true) },
+      { label: "Show local versions", keywords: "history undo restore snapshot", action: () => setVersionsOpen(true) },
       { label: "Compare with a version", action: () => setDiffState({ leftId: versions[0] ? `version:${versions[0].id}` : undefined, rightId: "current" }) },
-      { label: "Compare documents", action: compareDocuments },
+      { label: "Compare documents", keywords: "diff", action: compareDocuments },
+      { label: mermaidAutoRender ? "Stop rendering diagrams automatically" : "Render diagrams automatically", keywords: "mermaid diagram chart", action: () => setMermaidAutoRender(!mermaidAutoRender) },
       { label: "Insert or edit table", action: openTableEditor },
-      { label: "Format document", action: formatDocument },
-      { label: "Fix all Markdown issues", action: fixAllIssues },
-      { label: "Show Markdown issues", action: () => setLintOpen(true) },
-      { label: "Export Word (.docx)", action: () => void exportDocx() },
-      { label: "Print / save as PDF", action: () => setPdfDialogOpen(true) },
-      { label: "Copy as rich text", action: copyAsRichText },
+      { label: "Format document", keywords: "prettier tidy clean", action: formatDocument },
+      { label: "Fix all Markdown issues", keywords: "lint", action: fixAllIssues },
+      { label: "Show Markdown issues", keywords: "lint problems errors", action: () => setLintOpen(true) },
+      { label: "Export Word (.docx)", keywords: "download docx", action: () => void exportDocx() },
+      { label: "Print / save as PDF", keywords: "export download", action: () => setPdfDialogOpen(true) },
+      { label: "Copy as rich text", keywords: "clipboard google docs gmail notion paste", action: copyAsRichText },
       ...(localFiles.supported ? [
         { label: "Open file from disk", action: () => void localFiles.openFiles() },
         { label: "Open folder", action: () => void localFiles.openFolder() },
@@ -1491,9 +1591,9 @@ export function MarkdownLensApp() {
       ] : [
         { label: "Save and download", hint: `${modPrefix}S`, action: () => void saveAndDownload() },
       ]),
-      { label: "Copy Markdown", action: () => void copyMarkdown() },
+      { label: "Copy Markdown", keywords: "clipboard", action: () => void copyMarkdown() },
       { label: shareLinkTooLarge ? "Download .md instead of a share link" : "Create share link", action: prepareShareLink },
-      { label: "Export workspace backup", action: () => void downloadWorkspaceBackup() },
+      { label: "Export workspace backup", keywords: "download all documents", action: () => void downloadWorkspaceBackup() },
       {
         label: "Star Markdown Lens on GitHub",
         action: () => {
@@ -1509,7 +1609,7 @@ export function MarkdownLensApp() {
         },
       },
     ];
-  const visibleCommands = commands.filter((command) => command.label.toLowerCase().includes(commandSearch.toLowerCase()));
+  const visibleCommands = filterCommands(commands, commandSearch);
 
   const diffSources: DiffSource[] = diffState ? [
     { id: "current", label: "Current draft", detail: activeDocument?.title, text: markdown },
@@ -1649,13 +1749,18 @@ export function MarkdownLensApp() {
             <Star aria-hidden="true" className="star-icon h-3.5 w-3.5" />
           </a>
           <IconButton icon={theme === "dark" ? Sun : Moon} label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`} onClick={toggleTheme} />
-          <IconButton icon={Command} label="Open commands" hasPopup="dialog" onClick={() => setCommandOpen(true)} className="lg:hidden" />
+          <IconButton icon={Search} label="Open commands" hasPopup="dialog" onClick={() => setCommandOpen(true)} className="lg:hidden" />
         </div>
       </header>
 
       {ready ? (
       <>
       <div role="region" aria-label="Workspace pane navigation" className="shrink-0 border-b border-border bg-background px-2 py-1.5 lg:hidden">
+      {mobilePane !== "documents" && activeDocument ? (
+        <p className="truncate px-1 pb-1.5 text-xs font-medium text-foreground" title={activeDocument.title}>
+          <span className="sr-only">Current document: </span>{activeDocument.title}
+        </p>
+      ) : null}
       <nav className="flex items-center gap-1 rounded-xl bg-muted p-1" role="tablist" aria-label="Workspace panes">
         {MOBILE_PANES.map(({ id, label, icon: Icon }) => (
           <button
@@ -1776,14 +1881,14 @@ export function MarkdownLensApp() {
               Try a sample PDF
             </button>
           </div>
-          <ImportJobs jobs={jobs} onCancel={(id) => abortControllers.current.get(id)?.abort()} onRetry={(file) => void importFiles([file])} onClear={() => setJobs((current) => current.filter((job) => job.state === "running" || job.state === "queued"))} />
+          <ImportJobs jobs={jobs} onCancel={(id) => abortControllers.current.get(id)?.abort()} onRetry={(file) => void importFiles([file])} onShowFormats={() => setFormatGuideOpen(true)} onClear={() => setJobs((current) => current.filter((job) => job.state === "running" || job.state === "queued"))} />
         </aside>
 
         <main id="main" ref={centralRef} className={cn("flex min-w-0 flex-1 flex-col", mobilePane === "documents" || mobilePane === "outline" ? "hidden lg:flex" : "flex")}>
           <h1 className="sr-only">Markdown editor workspace</h1>
-          {activeDocument && (activeDocument.conversion?.warnings.length ?? 0) > 0 && !dismissedWarningIds.has(activeDocument.id) ? (
+          {activeDocument && conversionWarnings(activeDocument.conversion).length > 0 && !dismissedWarningIds.has(activeDocument.id) ? (
             <ConversionWarningBanner
-              count={activeDocument.conversion?.warnings.length ?? 0}
+              count={conversionWarnings(activeDocument.conversion).length}
               onReview={() => setReportOpen(true)}
               onDismiss={() => setDismissedWarningIds((current) => new Set(current).add(activeDocument.id))}
             />
@@ -1793,7 +1898,7 @@ export function MarkdownLensApp() {
             style={{ gridTemplateColumns: `${splitRatio}fr 7px ${100 - splitRatio}fr` }}
           >
             <WorkspacePanel label="Markdown" icon={FileText} detail="Local source">
-              <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={setCursor} onPasteImages={handlePasteImages} onReady={registerEditor} />
+              <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onReady={registerEditor} />
             </WorkspacePanel>
             <button
               type="button"
@@ -1848,7 +1953,7 @@ export function MarkdownLensApp() {
           >
             {mobilePane === "editor" ? (
               <WorkspacePanel label="Markdown" icon={FileText} detail="Local source">
-                <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={setCursor} onPasteImages={handlePasteImages} onReady={registerEditor} />
+                <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onReady={registerEditor} />
               </WorkspacePanel>
             ) : (
               <WorkspacePanel label="Preview" icon={Eye} detail="GitHub-style output">
@@ -1916,7 +2021,7 @@ export function MarkdownLensApp() {
           {!documentsOpen ? <IconButton icon={ChevronRight} label="Show Documents" onClick={() => setDocumentsOpen(true)} compact /> : null}
           <span className="hidden items-center gap-1.5 2xl:flex"><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-accent" />All documents stay on this device.</span>
           <StatusDivider className="hidden 2xl:block" />
-          <span className="whitespace-nowrap font-mono tabular-nums">Ln {cursor.line}, Col {cursor.column}</span>
+          <CursorStatus store={cursorStore} className="hidden whitespace-nowrap font-mono tabular-nums [@media(pointer:fine)]:inline" />
           <StatusDivider className="hidden sm:block" />
           <span className="hidden sm:inline">UTF-8</span>
           <span className="hidden md:inline">Markdown</span>
@@ -1926,9 +2031,11 @@ export function MarkdownLensApp() {
           <span className="hidden tabular-nums lg:inline" aria-label={`${stats.characters.toLocaleString()} characters`}>
             {stats.characters.toLocaleString()} chars
           </span>
-          <span className="hidden lg:inline" aria-label={`${stats.minutes} minute estimated reading time`}>
-            {stats.minutes} min read
-          </span>
+          {stats.minutes > 0 ? (
+            <span className="hidden lg:inline" aria-label={`${stats.minutes} minute estimated reading time`}>
+              {stats.minutes} min read
+            </span>
+          ) : null}
           <button
             type="button"
             onClick={() => setLintOpen(true)}
@@ -2129,14 +2236,6 @@ export function MarkdownLensApp() {
       ) : null}
       {pdfDialogOpen ? <PdfExportDialog defaultSettings={readPdfSettings()} onPrint={(settings) => void printPdf(settings)} onClose={closePdfDialog} /> : null}
       {shareLink ? <ShareLinkDialog preview={shareLink} onCopy={() => void copyShareLink()} onClose={() => setShareLink(null)} /> : null}
-      {pendingShareFragment !== null ? (
-        <SharedLinkConsentDialog
-          preview={pendingShareFragment}
-          existingDocumentCount={documents.filter((document) => document.deletedAt === undefined).length}
-          onInspect={inspectPendingSharedDocument}
-          onClose={dismissPendingShareFragment}
-        />
-      ) : null}
       {pendingSharedMarkdown !== null ? (
         <SharedDocumentDialog
           markdown={pendingSharedMarkdown}
@@ -2297,38 +2396,6 @@ function DiskConflictDialog({ fileName, onOverwrite, onReload, onClose }: { file
   );
 }
 
-function SharedLinkConsentDialog({
-  preview,
-  existingDocumentCount,
-  onInspect,
-  onClose,
-}: {
-  preview: ShareFragmentPreview;
-  existingDocumentCount: number;
-  onInspect: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <DialogShell onClose={onClose} labelledBy="shared-link-consent-title" className="max-w-lg p-6">
-      <DialogHeader
-        titleId="shared-link-consent-title"
-        title="Inspect shared document?"
-        description={<>The URL contains compressed, untrusted Markdown. It has not been decompressed or parsed. Your {existingDocumentCount === 1 ? "existing draft" : `${existingDocumentCount.toLocaleString()} existing drafts`} will not be replaced.</>}
-        closeLabel="Close shared link dialog"
-        onClose={onClose}
-      />
-      <dl className="mt-5 grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border text-sm">
-        <ReportFact label="Compressed size" value={`${preview.compressedCharacters.toLocaleString()} characters`} />
-      </dl>
-      <p className="mt-4 text-xs leading-5 text-muted-foreground">Inspection uses strict decompression output and work limits before showing any document details.</p>
-      <div className="mt-6 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className={dialogCancelButton}>Cancel</button>
-        <button type="button" onClick={onInspect} className={dialogConfirmButton}>Inspect safely</button>
-      </div>
-    </DialogShell>
-  );
-}
-
 function WorkspacePanel({ label, icon: Icon, detail, children }: { label: string; icon: typeof FileText; detail: string; children: React.ReactNode }) {
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-col bg-panel" aria-label={label}>
@@ -2343,7 +2410,7 @@ function WorkspacePanel({ label, icon: Icon, detail, children }: { label: string
 
 function DocumentRow({ document, query, active, trashed, onSelect, onRename, onDuplicate, onDelete, onRestore, onDeleteForever }: { document: DocumentRecord; query: string; active: boolean; trashed: boolean; onSelect: () => void; onRename: () => void; onDuplicate: () => void; onDelete: () => void; onRestore: () => void; onDeleteForever: () => void }) {
   const format = documentFormatLabel(document.source);
-  const warnings = document.conversion?.warnings.length ?? 0;
+  const warnings = conversionWarnings(document.conversion).length;
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -2413,7 +2480,7 @@ function DocumentRow({ document, query, active, trashed, onSelect, onRename, onD
 function VersionsDialog({ versions, onRestore, onCompare, onClose }: { versions: readonly DocumentVersion[]; onRestore: (version: DocumentVersion) => void; onCompare: (version: DocumentVersion) => void; onClose: () => void }) {
   return (
     <DialogShell onClose={onClose} labelledBy="versions-title" className="max-w-md p-6">
-      <DialogHeader titleId="versions-title" title="Local versions" description="Up to four snapshots stay on this device." closeLabel="Close local versions" onClose={onClose} />
+      <DialogHeader titleId="versions-title" title="Local versions" description={`A snapshot is kept at most every ${DOCUMENT_VERSION_INTERVAL_MS / 60_000} minutes while you edit. The last ${MAX_DOCUMENT_VERSIONS} stay on this device.`} closeLabel="Close local versions" onClose={onClose} />
       {versions.length ? (
         <ul className="mt-5 max-h-64 space-y-1.5 overflow-y-auto rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" aria-label="Saved versions" tabIndex={0}>
           {versions.map((version) => {
@@ -2448,7 +2515,7 @@ function ConversionWarningBanner({ count, onReview, onDismiss }: { count: number
   );
 }
 
-function ImportJobs({ jobs, onCancel, onRetry, onClear }: { jobs: ImportJob[]; onCancel: (id: string) => void; onRetry: (file: File) => void; onClear: () => void }) {
+function ImportJobs({ jobs, onCancel, onRetry, onShowFormats, onClear }: { jobs: ImportJob[]; onCancel: (id: string) => void; onRetry: (file: File) => void; onShowFormats: () => void; onClear: () => void }) {
   if (!jobs.length) return (
     <div className="mx-2 mb-2 flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-4 py-4 text-center text-[11px] leading-4 text-muted-foreground" role="status">
       <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-accent-soft text-accent"><FileUp className="h-3.5 w-3.5" /></span>
@@ -2484,7 +2551,13 @@ function ImportJobs({ jobs, onCancel, onRetry, onClear }: { jobs: ImportJob[]; o
               </div>
               {job.state === "running" ? <ImportProgress fileName={job.fileName} percent={percent} /> : null}
               <p className={cn("mt-2 line-clamp-2 text-[10px] leading-4 text-muted-foreground", job.state === "failed" && "text-danger", job.state === "completed" && "text-accent")} role="status">{status}</p>
-              {job.state === "failed" || job.state === "cancelled" ? (
+              {job.state === "failed" && job.failure === "unsupported" ? (
+                <button type="button" onClick={onShowFormats} className="mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+                  <FileText aria-hidden="true" className="h-3 w-3" />
+                  Supported formats
+                </button>
+              ) : null}
+              {job.state === "cancelled" || (job.state === "failed" && job.failure === "retryable") ? (
                 <button type="button" onClick={() => onRetry(job.file)} aria-label={`Retry conversion of ${job.fileName}`} className="mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
                   <RotateCcw aria-hidden="true" className="h-3 w-3" />
                   Retry
@@ -2500,6 +2573,18 @@ function ImportJobs({ jobs, onCancel, onRetry, onClear }: { jobs: ImportJob[]; o
       </div>
     </div>
   );
+}
+
+/**
+ * Retry is offered only when trying again could work: unexpected errors and
+ * storage failures. A file that is unsupported, corrupt, empty, encrypted or
+ * over a limit fails the same way every time.
+ */
+function importFailureKind(error: unknown): ImportJob["failure"] {
+  if (!(error instanceof ConverterError)) return "retryable";
+  if (error.code === "unsupported") return "unsupported";
+  if (error.code === "storage") return "retryable";
+  return "final";
 }
 
 function jobStateLabel(state: ImportJob["state"]) {
@@ -2559,24 +2644,18 @@ function FormatGuide({ onClose }: { onClose: () => void }) {
 
 function ConversionReportDialog({ document, onClose }: { document: DocumentRecord; onClose: () => void }) {
   const report = document.conversion!;
+  const facts = conversionReportFacts(report);
   return (
     <DialogShell onClose={onClose} labelledBy="report-title" className="max-h-[80vh] max-w-xl overflow-y-auto p-6">
       <DialogHeader titleId="report-title" title="Conversion report" description={<>{document.source?.name} · processed locally</>} closeLabel="Close conversion report" onClose={onClose} />
       <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border text-sm">
-        <ReportFact label="Converter" value={report.converterId} />
-        <ReportFact label="OCR" value={report.usedOcr ? "Used locally" : "Not used"} />
-        {Object.entries(report.statistics).map(([label, value]) => <ReportFact key={label} label={label} value={String(value)} />)}
+        {facts.map((fact, index) => (
+          <ReportFact key={fact.label} label={fact.label} value={fact.value} wide={facts.length % 2 === 1 && index === facts.length - 1} />
+        ))}
       </dl>
-      <ReportList title="Warnings" items={report.warnings} empty="No conversion warnings." />
+      <ReportList title="Warnings" items={conversionWarnings(report)} empty="No conversion warnings." />
       <ReportList title="Omitted content" items={report.omitted} empty="No omitted content was reported." />
       <p className="mt-5 text-xs leading-5 text-muted-foreground">Document conversion is structural rather than visually lossless. Review complex tables, columns, diagrams, and embedded media before publishing.</p>
-      <p className="mt-3 text-xs leading-5 text-muted-foreground">
-        Source is public if you want to{" "}
-        <a href={siteConfig.githubUrl} target="_blank" rel="noopener noreferrer" aria-label="Inspect or star Markdown Lens on GitHub (opens in a new tab)" className="rounded-xs underline underline-offset-2 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-          inspect or star it
-        </a>
-        .
-      </p>
     </DialogShell>
   );
 }
@@ -2628,29 +2707,33 @@ function SharedDocumentDialog({
       <DialogHeader
         titleId="shared-document-title"
         title="Open shared document?"
-        description={<>This untrusted Markdown will be added as a new local document. Your {existingDocumentCount === 1 ? "existing draft" : `${existingDocumentCount.toLocaleString()} existing drafts`} will not be replaced.</>}
+        description={<>This link carries a whole document. Opening it adds a new document in this browser; your {existingDocumentCount === 1 ? "other document stays" : `${existingDocumentCount.toLocaleString()} other documents stay`} as {existingDocumentCount === 1 ? "it is" : "they are"}.</>}
         closeLabel="Close shared document dialog"
         onClose={onClose}
       />
       <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border text-sm">
         <ReportFact label="Title" value={getDocumentTitle(markdown)} />
-        <ReportFact label="Size" value={`${markdown.length.toLocaleString()} characters`} />
+        <ReportFact label="Length" value={`${countWords(markdown).toLocaleString()} words`} />
       </dl>
-      <p className="mt-4 text-xs leading-5 text-muted-foreground">Only open links from people you trust. The existing safe Markdown renderer will treat the content as untrusted input.</p>
+      <p className="mt-4 text-xs leading-5 text-muted-foreground">Only open links from people you trust. Scripts and other unsafe content in it will not run.</p>
       <div className="mt-6 flex justify-end gap-2">
         <button type="button" onClick={onClose} className={dialogCancelButton}>Cancel</button>
-        <button type="button" onClick={onOpen} className={dialogConfirmButton}>Open as new document</button>
+        <button type="button" onClick={onOpen} className={dialogConfirmButton}>Open document</button>
       </div>
     </DialogShell>
   );
 }
 
-function ReportFact({ label, value }: { label: string; value: string }) {
-  return <div className="bg-panel p-3"><dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">{label}</dt><dd className="mt-1 wrap-break-word font-mono text-xs">{value}</dd></div>;
+function ReportFact({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
+  return <div className={cn("bg-panel p-3", wide && "col-span-2")}><dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">{label}</dt><dd className="mt-1 wrap-break-word font-mono text-xs">{value}</dd></div>;
 }
 
 function ReportList({ title, items, empty }: { title: string; items: string[]; empty: string }) {
   return <section className="mt-5"><h3 className="text-sm font-semibold">{title}</h3>{items.length ? <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-muted-foreground">{items.map((item) => <li key={item}>{item}</li>)}</ul> : <p className="mt-2 text-sm text-muted-foreground">{empty}</p>}</section>;
+}
+
+function countWords(markdown: string) {
+  return markdown.trim() ? markdown.trim().split(/\s+/).length : 0;
 }
 
 function clearShareFragment() {

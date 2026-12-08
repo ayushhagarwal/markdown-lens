@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { DOCUMENT_VERSION_INTERVAL_MS, nextDocumentVersions, versionTimeLabel } from "@/lib/document-versions";
+import { DOCUMENT_VERSION_INTERVAL_MS, MAX_DOCUMENT_VERSIONS, nextDocumentVersions, versionTimeLabel } from "@/lib/document-versions";
 import type { DocumentVersion } from "@/lib/workspace/types";
 
 function version(id: string, markdown: string, savedAt: number): DocumentVersion {
@@ -20,14 +20,15 @@ describe("local document versions", () => {
 
   test("keeps an older snapshot when the recent list is full", () => {
     const now = 20 * 60 * 60 * 1000;
-    const existing = [
-      version("recent-1", "a", now - 6 * 60 * 1000),
-      version("recent-2", "b", now - 8 * 60 * 1000),
-      version("recent-3", "c", now - 10 * 60 * 1000),
-      version("yesterday", "original", now - 20 * 60 * 60 * 1000),
-    ];
-    const next = nextDocumentVersions(existing, version("recent-4", "d", now), now);
-    expect(next.map((item) => item.id)).toEqual(["recent-4", "recent-1", "recent-2", "yesterday"]);
+    const recent = Array.from({ length: MAX_DOCUMENT_VERSIONS - 1 }, (_, index) =>
+      version(`recent-${index + 1}`, `edit ${index + 1}`, now - (index + 3) * 60 * 1000),
+    );
+    const existing = [...recent, version("yesterday", "original", now - 20 * 60 * 60 * 1000)];
+    const next = nextDocumentVersions(existing, version("newest", "latest", now), now);
+    expect(next).toHaveLength(MAX_DOCUMENT_VERSIONS);
+    expect(next[0].id).toBe("newest");
+    expect(next.at(-1)?.id).toBe("yesterday");
+    expect(next.map((item) => item.id)).not.toContain(`recent-${MAX_DOCUMENT_VERSIONS - 1}`);
   });
 
   test("labels snapshots the way a person would say them", () => {

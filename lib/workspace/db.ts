@@ -169,16 +169,57 @@ export async function getDocument(id: string) {
   return records.find((record) => record.id === id);
 }
 
-export async function saveDocument(document: DocumentRecord) {
-  const next = { ...document, updatedAt: Date.now() };
-  await withStorage(
+/** Thrown by `saveDocument` when another tab saved the record after this tab last read it. */
+export class DocumentConflictError extends Error {
+  readonly current: DocumentRecord;
+
+  constructor(current: DocumentRecord) {
+    super("This document was changed in another tab.");
+    this.name = "DocumentConflictError";
+    this.current = current;
+  }
+}
+
+/**
+ * Saves a document. Pass `expectedUpdatedAt` (the `updatedAt` this tab last
+ * read) to refuse the write when another tab has saved the record since; the
+ * call then throws `DocumentConflictError` carrying the stored record.
+ */
+export async function saveDocument(
+  document: DocumentRecord,
+  options: { expectedUpdatedAt?: number } = {},
+) {
+  // Strictly increasing, so two saves in the same millisecond stay distinguishable.
+  const updatedAt = Number.isFinite(document.updatedAt)
+    ? Math.max(Date.now(), document.updatedAt + 1)
+    : Date.now();
+  const next = { ...document, updatedAt };
+  const conflicts = (stored: DocumentRecord | undefined): stored is DocumentRecord =>
+    options.expectedUpdatedAt !== undefined &&
+    stored !== undefined &&
+    stored.updatedAt !== options.expectedUpdatedAt;
+  // Conflicts are returned, not thrown: withStorage treats a throw as a storage failure.
+  const conflict = await withStorage<DocumentRecord | undefined>(
     async (db) => {
-      await db.put("documents", next);
+      const transaction = db.transaction("documents", "readwrite");
+      const stored = await transaction.store.get(next.id);
+      if (conflicts(stored)) {
+        await transaction.done;
+        return stored;
+      }
+      await transaction.store.put(next);
+      await transaction.done;
+      return undefined;
     },
     () => {
+      const stored = memoryDocuments.get(next.id);
+      if (conflicts(stored)) return stored;
       memoryDocuments.set(next.id, next);
+      return undefined;
     },
   );
+  if (conflict) throw new DocumentConflictError(conflict);
+  announceWorkspaceChange();
   return next;
 }
 
@@ -191,7 +232,36 @@ export async function addDocument(document: DocumentRecord) {
       memoryDocuments.set(document.id, document);
     },
   );
+  announceWorkspaceChange();
   return document;
+}
+
+const WORKSPACE_CHANNEL = "markdown-lens:workspace";
+const TAB_ID = createId();
+
+type WorkspaceChangeMessage = { type: "workspace-changed"; source: string };
+
+/** Tells other open tabs that stored documents changed, so they can reload them. */
+export function announceWorkspaceChange() {
+  if (typeof BroadcastChannel === "undefined") return;
+  try {
+    const channel = new BroadcastChannel(WORKSPACE_CHANNEL);
+    channel.postMessage({ type: "workspace-changed", source: TAB_ID } satisfies WorkspaceChangeMessage);
+    channel.close();
+  } catch {
+    // Another tab simply will not refresh until it reloads.
+  }
+}
+
+/** Calls `listener` when another tab changes stored documents. Changes made by this tab are ignored. */
+export function subscribeToWorkspaceChanges(listener: () => void) {
+  if (typeof BroadcastChannel === "undefined") return () => undefined;
+  const channel = new BroadcastChannel(WORKSPACE_CHANNEL);
+  channel.onmessage = (event: MessageEvent<unknown>) => {
+    const message = event.data as Partial<WorkspaceChangeMessage> | null;
+    if (message?.type === "workspace-changed" && message.source !== TAB_ID) listener();
+  };
+  return () => channel.close();
 }
 
 export async function addDocumentWithAssets(document: DocumentRecord, assets: DocumentAsset[]) {
@@ -207,13 +277,22 @@ export async function addDocumentWithAssets(document: DocumentRecord, assets: Do
       for (const asset of assets) memoryAssets.set(asset.id, asset);
     },
   );
+  announceWorkspaceChange();
   return document;
 }
 
-export async function duplicateDocument(document: DocumentRecord) {
+export function duplicateDocument(document: DocumentRecord) {
+  return copyDocument(document, { title: `${document.title} copy`, markdown: document.markdown });
+}
+
+/** Adds a new document with `document`'s source, conversion report and assets, under a new title and text. */
+export async function copyDocument(
+  document: DocumentRecord,
+  { title, markdown }: { title: string; markdown: string },
+) {
   const copy = createDocumentRecord({
-    title: `${document.title} copy`,
-    markdown: document.markdown,
+    title,
+    markdown,
     source: document.source,
     conversion: document.conversion,
   });
@@ -268,6 +347,7 @@ export async function permanentlyDeleteDocument(id: string) {
       }
     },
   );
+  announceWorkspaceChange();
 }
 
 export async function listDocumentVersions(documentId: string) {
@@ -375,7 +455,15 @@ export async function importWorkspace(value: unknown) {
     importIntoMemory(backup.documents, assets);
     return;
   }
+  await importIntoDatabase(db, backup.documents, assets);
+  announceWorkspaceChange();
+}
 
+async function importIntoDatabase(
+  db: IDBPDatabase<MarkdownLensSchema>,
+  documents: DocumentRecord[],
+  assets: DocumentAsset[],
+) {
   try {
     const transaction = db.transaction(["documents", "assets"], "readwrite");
     const [documentKeys, assetKeys] = await Promise.all([
@@ -383,12 +471,12 @@ export async function importWorkspace(value: unknown) {
       transaction.objectStore("assets").getAllKeys(),
     ]);
     assertNoImportCollisions(
-      backup.documents,
+      documents,
       assets,
       new Set([...documentKeys, ...assetKeys]),
     );
     try {
-      for (const document of backup.documents) {
+      for (const document of documents) {
         await transaction.objectStore("documents").put(document);
       }
       for (const asset of assets) await transaction.objectStore("assets").put(asset);
@@ -400,7 +488,7 @@ export async function importWorkspace(value: unknown) {
   } catch (error) {
     if (error instanceof WorkspaceImportCollisionError) throw error;
     await activateMemoryFallback(db);
-    importIntoMemory(backup.documents, assets);
+    importIntoMemory(documents, assets);
   }
 }
 

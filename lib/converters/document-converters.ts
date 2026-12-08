@@ -39,7 +39,12 @@ export const pdfConverter: LocalConverter = {
         context.signal,
         { ocr: options.ocr },
       );
-      const warnings = ["PDF layout is inferred; visually complex tables and multi-column pages should be reviewed."];
+      const warnings: string[] = [];
+      if (result.tables > 0) {
+        warnings.push(
+          `${result.tables === 1 ? "1 table was" : `${result.tables} tables were`} rebuilt from the page layout. Check ${result.tables === 1 ? "it" : "them"} against the original PDF.`,
+        );
+      }
       const lowConfidence = result.ocrPages.filter((page) => page.confidence < LOW_OCR_CONFIDENCE);
       if (lowConfidence.length > 0) {
         warnings.push(

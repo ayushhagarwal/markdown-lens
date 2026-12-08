@@ -593,7 +593,7 @@ export const formatPages = {
       "A Mermaid diagram you have not rendered prints as a one-line notice. In dark theme a diagram keeps its dark colors, and a diagram taller than a page is split across pages.",
       "Tables too wide for the page shrink to 8 pt at most, then words break inside the cells. A 16-column test table kept every column on A4 portrait, but split words; on A4 landscape with Narrow margins no word was split.",
       "Web images print as a “Remote image blocked” notice until you choose Load image in the preview.",
-      "There is no manual page-break tag: raw HTML prints as text. The only forced break is before top-level headings.",
+      "There is no manual page-break tag, and raw HTML is limited to what GitHub allows (no style attributes). The only forced break is before top-level headings.",
       "Our Chrome exports had no PDF bookmarks (the sidebar outline).",
       "A code block that does not fit on the current page moves to the next one; if it is longer than a page it then splits.",
     ],
