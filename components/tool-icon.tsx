@@ -26,6 +26,8 @@ import {
   Sheet,
   Table,
   FileCode,
+  FileStack,
+  FolderArchive,
   type LucideIcon,
 } from "lucide-react";
 import type { ToolIcon as ToolIconName } from "@/lib/tools";
@@ -58,6 +60,8 @@ const icons: Record<ToolIconName, LucideIcon> = {
   files: Files,
   folder: FolderOpen,
   "archive-restore": ArchiveRestore,
+  batch: FileStack,
+  "folder-archive": FolderArchive,
 };
 
 export function ToolIcon({ name, className }: { name: ToolIconName; className?: string }) {

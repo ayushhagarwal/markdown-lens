@@ -1,5 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { strFromU8, unzipSync } from "fflate";
+import { readFile } from "node:fs/promises";
+import { createScannedPdf } from "../fixtures/scanned-pdf";
 
 test("document list distinguishes an empty workspace from a search miss", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "desktop document rail");
@@ -136,6 +139,69 @@ test("image imports use an accessible OCR confirmation dialog", async ({ page })
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Run OCR" }).click();
   await expect(dialog).toBeHidden();
+});
+
+test("scanned PDFs are read with local OCR after asking", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "OCR is the same on every screen size; one run is enough");
+  test.setTimeout(120_000);
+  const pdf = await createScannedPdf(page);
+  await page.goto("/editor");
+  const fileInput = page.getByLabel("Open or convert local documents");
+  const scan = { name: "scanned-invoice.pdf", mimeType: "application/pdf", buffer: pdf };
+
+  // Declining OCR fails the import with a way forward.
+  await fileInput.setInputFiles(scan);
+  const dialog = page.getByRole("alertdialog", { name: "Run local OCR?" });
+  await expect(dialog).toContainText("This PDF is a scanned image with no text layer.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText("choose Run OCR to read its scanned pages").first()).toBeVisible();
+
+  await fileInput.setInputFiles(scan);
+  await dialog.getByRole("button", { name: "Run OCR" }).click();
+  const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
+  await expect(editor).toContainText("Supplier Invoice Review", { timeout: 90_000 });
+  await expect(editor).toContainText(/<!-- Page 1 \(OCR, \d+% confidence\) -->/);
+  await expect(editor).toContainText("| Part | Supplier | Qty |");
+  await expect(editor).toContainText("| Hinge | Atlas Parts | 64 |");
+
+  await page.getByRole("button", { name: "Conversion report" }).click();
+  const report = page.getByRole("dialog", { name: "Conversion report" });
+  await expect(report).toContainText("Used locally");
+  await expect(report).toContainText("OCR pages");
+});
+
+test("batch convert packs many files into one Markdown ZIP", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "desktop download flow");
+  await page.goto("/editor?tool=batch");
+  const dialog = page.getByRole("dialog", { name: "Batch convert to ZIP" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /^Convert/ })).toBeDisabled();
+
+  await dialog.getByLabel("Files to batch convert").setInputFiles([
+    { name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("# Notes\n\nPlain text.\n") },
+    { name: "prices.csv", mimeType: "text/csv", buffer: Buffer.from("Item,Price\nPen,2\n") },
+    { name: "deck.key", mimeType: "application/octet-stream", buffer: Buffer.from("not supported") },
+  ]);
+  await expect(dialog.getByRole("status").first()).toContainText("3 files selected");
+  await dialog.getByRole("button", { name: "Convert 3 files" }).click();
+  await expect(dialog.getByRole("status").first()).toContainText("Converted 2 of 3 files, 1 skipped.");
+
+  const downloadPromise = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: /^Download ZIP/ }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("markdown-lens-export-markdown.zip");
+  const files = unzipSync(new Uint8Array(await readFile(await download.path())));
+  expect(Object.keys(files).sort()).toEqual(["conversion-report.md", "notes.md", "prices.md"]);
+  expect(strFromU8(files["prices.md"])).toContain('source: "prices.csv"');
+  expect(strFromU8(files["prices.md"])).toContain("| Item | Price |");
+  expect(strFromU8(files["conversion-report.md"])).toContain("- **deck.key**: Skipped: not a supported format.");
+
+  await dialog.getByRole("button", { name: "Also add 2 to Documents" }).click();
+  await expect(dialog.getByRole("button", { name: "Added 2 to Documents" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Close batch convert" }).click();
+  const documents = page.getByRole("complementary", { name: "Documents" });
+  await expect(documents.getByRole("button", { name: "Actions for prices" })).toBeVisible();
+  await expect(documents.getByRole("button", { name: "Actions for Notes" })).toBeVisible();
 });
 
 test("workspace utility controls expose keyboard focus treatment", async ({ page }, testInfo) => {

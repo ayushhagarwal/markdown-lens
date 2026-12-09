@@ -17,6 +17,7 @@ export type ToolStageId = (typeof toolStages)[number]["id"];
 /** Actions the editor runs when opened as `/editor?tool=<id>`. */
 export const editorToolIds = [
   "new",
+  "batch",
   "table",
   "find",
   "outline",
@@ -31,6 +32,7 @@ export const editorToolIds = [
   "documents",
   "open-folder",
   "backup",
+  "export-all",
 ] as const;
 
 export type EditorToolId = (typeof editorToolIds)[number];
@@ -46,7 +48,8 @@ export function editorToolHref(tool: EditorToolId) {
 export type ToolIcon =
   | "pdf" | "word" | "slides" | "sheet" | "html" | "book" | "table" | "braces" | "code" | "image" | "archive"
   | "file-plus" | "grid" | "search" | "list" | "book-open" | "check" | "diff" | "history"
-  | "file-down" | "printer" | "globe" | "clipboard" | "link" | "files" | "folder" | "archive-restore";
+  | "file-down" | "printer" | "globe" | "clipboard" | "link" | "files" | "folder" | "archive-restore"
+  | "batch" | "folder-archive";
 
 type ToolBase = { id: string; stage: ToolStageId; name: string; description: string; icon: ToolIcon; keywords?: string };
 
@@ -71,6 +74,7 @@ export const tools: Tool[] = [
   { id: "xml", stage: "bring-in", kind: "import", name: "XML to Markdown", description: "Feeds and configs in a fenced block.", icon: "code", accept: ".xml", learnMore: "/xml-to-markdown" },
   { id: "image", stage: "bring-in", kind: "import", name: "Image to Markdown", description: "Embed an image, or read its English text with OCR.", icon: "image", accept: ".png,.jpg,.jpeg,.webp,.bmp", learnMore: "/image-to-markdown", keywords: "ocr screenshot photo" },
   { id: "zip", stage: "bring-in", kind: "import", name: "ZIP of documents", description: "Every supported file inside, converted at once.", icon: "archive", accept: ".zip", learnMore: "/zip-to-markdown" },
+  { id: "batch", stage: "bring-in", kind: "editor", tool: "batch", name: "Batch convert to ZIP", description: "Convert many files or a whole folder, and download the Markdown as one ZIP.", icon: "batch", keywords: "bulk folder many multiple migrate obsidian docusaurus" },
 
   { id: "new", stage: "write", kind: "editor", tool: "new", name: "New document", description: "A blank page with a live GitHub-style preview.", icon: "file-plus", keywords: "write editor blank" },
   { id: "table", stage: "write", kind: "editor", tool: "table", name: "Table editor", description: "Build or edit a Markdown table in a grid.", icon: "grid" },
@@ -91,6 +95,7 @@ export const tools: Tool[] = [
   { id: "documents", stage: "organise", kind: "editor", tool: "documents", name: "All documents", description: "Every document saved in this browser.", icon: "files", keywords: "recent library" },
   { id: "open-folder", stage: "organise", kind: "editor", tool: "open-folder", name: "Open a folder", description: "Edit .md files on disk and save them in place.", icon: "folder", keywords: "disk local files" },
   { id: "backup", stage: "organise", kind: "editor", tool: "backup", name: "Workspace backup", description: "Export or restore every document at once.", icon: "archive-restore", keywords: "export restore" },
+  { id: "export-all", stage: "organise", kind: "editor", tool: "export-all", name: "Export all as Markdown", description: "Every document as a .md file, with images, in one ZIP.", icon: "folder-archive", keywords: "zip download bulk" },
 ];
 
 export function toolHref(tool: Tool) {

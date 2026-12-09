@@ -26,6 +26,7 @@ import {
   Ellipsis,
   Eye,
   FileArchive,
+  FolderArchive,
   FileDown,
   FilePlus2,
   FileText,
@@ -83,6 +84,7 @@ import {
 import { parseEditorTool, type EditorToolId, type Tool } from "@/lib/tools";
 import { WORKSPACE_IMPORT_ACCEPT } from "@/lib/import-accept";
 import { ToolsDialog } from "@/components/workspace/tools-dialog";
+import { BatchConvertDialog } from "@/components/workspace/batch-convert-dialog";
 import { recordConversionAndShouldAsk, recordExportAndShouldAsk, resolveStarPrompt, resolveSupportPrompt, shouldAskForSupport } from "@/lib/star-prompt";
 import { siteConfig } from "@/lib/site";
 import {
@@ -322,6 +324,7 @@ export function MarkdownLensApp() {
   const [exportOpen, setExportOpen] = useState(false);
   const [formatGuideOpen, setFormatGuideOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [shareLink, setShareLink] = useState<ShareLinkPreview | null>(null);
   const [pendingShareFragment, setPendingShareFragment] = useState<ShareFragmentPreview | null>(null);
@@ -1367,6 +1370,39 @@ export function MarkdownLensApp() {
     );
   }
 
+  /** Every document as a .md file in one ZIP, each with its images in assets/<document>/. */
+  async function exportAllDocuments() {
+    if (!(await persistActiveDraft()) && activeDocument) return;
+    const records = await listDocuments();
+    if (!records.length) {
+      setNotice({ message: "There are no documents to export yet.", tone: "info" });
+      return;
+    }
+    const { buildMarkdownZip } = await import("@/lib/batch-export");
+    const documents = await Promise.all(
+      records.map(async (record) => ({
+        sourcePath: `${toFileName(record.title)}.md`,
+        title: record.title,
+        markdown: record.markdown,
+        assets: record.assetIds.length ? await getDocumentAssets(record.id, record.assetIds) : [],
+      })),
+    );
+    const { bytes } = await buildMarkdownZip(documents, [], { linkStyle: "markdown", frontMatter: false, report: false });
+    downloadBlob(
+      new Blob([bytes as BlobPart], { type: "application/zip" }),
+      `markdown-lens-documents-${new Date().toISOString().slice(0, 10)}.zip`,
+    );
+    setNotice({ message: `Exported ${records.length} document${records.length === 1 ? "" : "s"} as Markdown.`, tone: "success" });
+    noteSuccessfulExport();
+  }
+
+  /** Saves batch conversions as workspace documents, keeping the open document open. */
+  async function addBatchToWorkspace(results: ConversionResult[]) {
+    for (const result of results) await persistConversion(result);
+    await refreshDocuments();
+    setNotice({ message: `Added ${results.length} converted document${results.length === 1 ? "" : "s"} to Documents.`, tone: "success" });
+  }
+
   async function exportDocumentBundle() {
     if (!activeDocument) return;
     const [{ zipSync, strToU8 }, assets] = await Promise.all([
@@ -1514,6 +1550,8 @@ export function MarkdownLensApp() {
       case "copy-rich-text": openExportMenuAt("Copy as rich text"); break;
       case "share-link": openExportMenuAt("Create share link"); break;
       case "backup": openExportMenuAt("Export workspace backup"); break;
+      case "export-all": openExportMenuAt("Export all as Markdown (.zip)"); break;
+      case "batch": setBatchOpen(true); break;
       case "open-folder":
         if (localFiles.supported) {
           setCommandSearch("Open folder");
@@ -1551,6 +1589,7 @@ export function MarkdownLensApp() {
       case "copy-rich-text": copyAsRichText(); return;
       case "share-link": prepareShareLink(); return;
       case "backup": void downloadWorkspaceBackup(); return;
+      case "export-all": void exportAllDocuments(); return;
       case "open-folder":
         if (localFiles.supported) void localFiles.openFolder();
         else runEditorTool("open-folder");
@@ -1594,6 +1633,8 @@ export function MarkdownLensApp() {
       { label: "Copy Markdown", keywords: "clipboard", action: () => void copyMarkdown() },
       { label: shareLinkTooLarge ? "Download .md instead of a share link" : "Create share link", action: prepareShareLink },
       { label: "Export workspace backup", keywords: "download all documents", action: () => void downloadWorkspaceBackup() },
+      { label: "Export all as Markdown (.zip)", keywords: "download every document zip md bulk", action: () => void exportAllDocuments() },
+      { label: "Batch convert to ZIP", keywords: "bulk folder many multiple files migrate obsidian docusaurus", action: () => setBatchOpen(true) },
       {
         label: "Star Markdown Lens on GitHub",
         action: () => {
@@ -2142,6 +2183,7 @@ export function MarkdownLensApp() {
               </div>
               <div role="group" aria-label="Workspace" className="mt-1 grid gap-0.5 border-t border-border pt-1">
                 <p aria-hidden="true" className={menuEyebrow}>Workspace</p>
+                <MenuAction icon={FolderArchive} label="Export all as Markdown (.zip)" onClick={() => void exportAllDocuments()} />
                 <MenuAction icon={FileArchive} label="Export workspace backup" onClick={() => void downloadWorkspaceBackup()} />
                 <MenuAction icon={ArchiveRestore} label="Restore workspace backup" onClick={() => backupInputRef.current?.click()} />
               </div>
@@ -2196,6 +2238,7 @@ export function MarkdownLensApp() {
       {commandOpen ? <CommandPalette search={commandSearch} onSearch={setCommandSearch} commands={visibleCommands} onClose={() => { setCommandOpen(false); setCommandSearch(""); }} /> : null}
       {formatGuideOpen ? <FormatGuide onClose={() => setFormatGuideOpen(false)} /> : null}
       {toolsOpen ? <ToolsDialog onClose={() => setToolsOpen(false)} onRun={runToolFromMenu} /> : null}
+      {batchOpen ? <BatchConvertDialog onClose={() => setBatchOpen(false)} onAddToWorkspace={addBatchToWorkspace} /> : null}
       {reportOpen && activeDocument?.conversion ? <ConversionReportDialog document={activeDocument} onClose={() => setReportOpen(false)} /> : null}
       {versionsOpen ? (
         <VersionsDialog

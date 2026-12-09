@@ -41,7 +41,8 @@ Markdown Lens exists to provide a simple, polished, browser-first Markdown viewe
 - Local Word-to-Markdown import for `.docx` files
 - Local PowerPoint `.pptx`, Excel `.xlsx`, HTML, CSV/TSV, JSON, XML, EPUB, image, and bounded ZIP import
 - Optional local English OCR for PNG, JPEG, WebP, and BMP images
-- Multi-document IndexedDB workspace with search, duplicate, trash, restore, backup, and autosave
+- Batch convert many files or a whole folder into one ZIP of Markdown, keeping the folder structure, each document's images, optional front matter and Obsidian-style links
+- Multi-document IndexedDB workspace with search, duplicate, trash, restore, backup, autosave, and export of every document as a Markdown ZIP
 - CodeMirror editor with line numbers, find/replace, command palette, resizable split view, and document outline
 - Embedded DOCX and PPTX images stored as local document assets
 - Conversion jobs with progress, cancellation, warnings, statistics, and conversion reports

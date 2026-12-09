@@ -2,6 +2,17 @@
 
 All notable Markdown Lens changes are documented here.
 
+## Unreleased
+
+### Added
+
+- Batch convert to ZIP: convert many files or a whole folder at once and download the Markdown as one ZIP that keeps the folder structure. Each document's images go in its own `assets/` folder, image links can be standard Markdown or Obsidian embeds, front matter (title, source file, date) is optional, and `conversion-report.md` lists warnings and files that were not converted. OCR for scans is a single opt-in for the whole batch. The results can also be added to Documents.
+- Export all as Markdown: every document in the workspace as a `.md` file, with its images, in one ZIP. In the Export menu, the command palette and the tools list.
+
+### Tests
+
+- An end-to-end test reads a generated scanned PDF with local OCR, and another runs a batch conversion and checks the downloaded ZIP.
+
 ## v2.2.1 - 2026-12-08
 
 A stability release: fixes for problems found while using Markdown Lens as a new user.
