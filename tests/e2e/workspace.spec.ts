@@ -1,8 +1,22 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { readFile } from "node:fs/promises";
 import { createScannedPdf } from "../fixtures/scanned-pdf";
+
+/**
+ * Replaces the editor's whole text and checks it took. On the mobile project
+ * CodeMirror runs its Android input mode, which reads edits from the DOM; on a
+ * busy machine it can miss `fill`'s select-all, so the text lands in front of
+ * the old document instead of replacing it. Retrying once things settle works.
+ */
+async function replaceEditorText(editor: Locator, text: string) {
+  const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+  await expect(async () => {
+    await editor.fill(text);
+    expect(normalize(await editor.innerText())).toBe(normalize(text));
+  }).toPass({ timeout: 15_000 });
+}
 
 test("document list distinguishes an empty workspace from a search miss", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "desktop document rail");
@@ -450,7 +464,7 @@ test("fenced code blocks copy their source and announce success", async ({ page 
   const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
   // Typing before the workspace has loaded races the welcome document into the editor.
   await expect(editor).toContainText("Welcome to Markdown Lens");
-  await editor.fill("Inline `code` stays inline.\n\n```js\nconst answer = 42;\n```");
+  await replaceEditorText(editor, "Inline `code` stays inline.\n\n```js\nconst answer = 42;\n```");
   if (testInfo.project.name === "mobile") {
     await page.getByRole("tab", { name: "Preview", exact: true }).click();
   }
