@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyLintFixes, displayWidth, formatMarkdown } from "@/lib/markdown-format";
+import { displayWidth, formatMarkdown } from "@/lib/markdown-format";
+import { applyLintFixes } from "@/lib/lint-test-helpers";
 import { lintMarkdown } from "@/lib/markdown-lint";
 
 const fixture = [

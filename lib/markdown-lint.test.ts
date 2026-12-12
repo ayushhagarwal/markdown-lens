@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MARKDOWN_LINT_RULES, lintMarkdown, type MarkdownRuleId } from "@/lib/markdown-lint";
-import { applyLintFixes } from "@/lib/markdown-format";
+import { applyLintFixes } from "@/lib/lint-test-helpers";
 
 const ids = (markdown: string, rule?: MarkdownRuleId) =>
   lintMarkdown(markdown)

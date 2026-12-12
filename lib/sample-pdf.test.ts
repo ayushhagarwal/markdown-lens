@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { convertPdfPagesToMarkdownWithStats, type PdfTextSpan } from "@/lib/pdf-to-markdown";
-import { createSamplePdfFile, samplePdfLines } from "@/lib/sample-pdf";
+import { SAMPLE_PDF_TEXT, createSamplePdfFile } from "@/lib/sample-pdf";
 
 type PdfTextItem = { str?: string; transform?: number[]; width?: number; height?: number; fontName?: string };
 
@@ -26,7 +26,7 @@ describe("sample PDF", () => {
     const page = await document.getPage(1);
     const text = await page.getTextContent();
     const extracted = text.items.map((item) => item.str ?? "").join("\n");
-    for (const line of samplePdfLines) expect(extracted).toContain(line);
+    for (const line of SAMPLE_PDF_TEXT) expect(extracted).toContain(line);
     const metadata = await document.getMetadata();
     expect(metadata.info?.Title).toBe("Sample handbook");
   });

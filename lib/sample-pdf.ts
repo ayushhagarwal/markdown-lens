@@ -25,7 +25,7 @@ const SAMPLE_LINES: SampleLine[] = [
   { text: "Quarterly", x: 360, y: 424, size: 11 },
 ];
 
-const SAMPLE_PDF_TEXT = SAMPLE_LINES.map((line) => line.text);
+export const SAMPLE_PDF_TEXT = SAMPLE_LINES.map((line) => line.text);
 
 function pdfString(text: string) {
   return `(${text.replace(/[\\()]/g, (character) => `\\${character}`)})`;
@@ -68,5 +68,3 @@ export function createSamplePdfFile() {
   const bytes = createSamplePdfBytes();
   return new File([Uint8Array.from(bytes)], "sample-handbook.pdf", { type: "application/pdf" });
 }
-
-export const samplePdfLines = SAMPLE_PDF_TEXT;

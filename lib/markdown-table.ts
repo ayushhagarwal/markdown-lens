@@ -419,11 +419,6 @@ export function setCell(table: TableModel, row: number, column: number, value: s
   return { ...table, rows };
 }
 
-/** Reads a cell by grid row, where grid row 0 is the header and 1.. are body rows. */
-export function getGridCell(table: TableModel, gridRow: number, column: number) {
-  return (gridRow === 0 ? table.headers[column] : table.rows[gridRow - 1]?.[column]) ?? "";
-}
-
 /** Writes a cell by grid row (0 = header). */
 export function setGridCell(table: TableModel, gridRow: number, column: number, value: string): TableModel {
   return gridRow === 0 ? setHeader(table, column, value) : setCell(table, gridRow - 1, column, value);

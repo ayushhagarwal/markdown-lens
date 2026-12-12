@@ -5,7 +5,6 @@ import {
   deleteRow,
   displayWidth,
   findTableAt,
-  getGridCell,
   insertColumn,
   insertRow,
   moveColumn,
@@ -287,8 +286,6 @@ describe("cell operations", () => {
   });
 
   it("addresses cells by grid row", () => {
-    expect(getGridCell(sample, 0, 1)).toBe("Qty");
-    expect(getGridCell(sample, 2, 0)).toBe("Banana");
     expect(setGridCell(sample, 0, 0, "Fruit").headers[0]).toBe("Fruit");
     expect(setGridCell(sample, 1, 0, "Cherry").rows[0][0]).toBe("Cherry");
   });

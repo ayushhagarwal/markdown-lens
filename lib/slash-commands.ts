@@ -153,12 +153,6 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { id: "date", label: "Today's date", detail: "Insert YYYY-MM-DD", keywords: ["today", "now", "time"], layout: "inline", template: ({ date }) => cursorAtEnd(formatLocalDate(date)) },
 ];
 
-export function getSlashCommand(id: SlashCommandId) {
-  const command = SLASH_COMMANDS.find((item) => item.id === id);
-  if (!command) throw new Error(`Unknown slash command: ${id}`);
-  return command;
-}
-
 function isSubsequence(query: string, text: string) {
   let index = 0;
   for (const character of text) if (character === query[index]) index += 1;
@@ -279,13 +273,4 @@ export function buildSlashEdit(
   }
 
   return { changes, selection };
-}
-
-/** Applies a `SlashEdit` to a string (for tests and non-CodeMirror callers). */
-export function applySlashEdit(markdown: string, edit: SlashEdit) {
-  let result = markdown;
-  for (const change of [...edit.changes].sort((a, b) => b.from - a.from)) {
-    result = result.slice(0, change.from) + change.insert + result.slice(change.to);
-  }
-  return result;
 }

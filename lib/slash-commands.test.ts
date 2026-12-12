@@ -3,18 +3,31 @@ import { parseMarkdownTable } from "@/lib/markdown-table";
 import {
   DEFAULT_TABLE_MARKDOWN,
   SLASH_COMMANDS,
-  applySlashEdit,
   buildSlashEdit,
   buildTableOfContents,
   filterSlashCommands,
   findSlashTrigger,
-  getSlashCommand,
   isInsideCode,
   nextFootnoteNumber,
   type SlashCommandId,
+  type SlashEdit,
 } from "@/lib/slash-commands";
 
 const date = new Date(2026, 10, 12, 9, 30);
+
+function getSlashCommand(id: SlashCommandId) {
+  const command = SLASH_COMMANDS.find((item) => item.id === id);
+  if (!command) throw new Error(`Unknown slash command: ${id}`);
+  return command;
+}
+
+function applySlashEdit(markdown: string, edit: SlashEdit) {
+  let result = markdown;
+  for (const change of [...edit.changes].sort((a, b) => b.from - a.from)) {
+    result = result.slice(0, change.from) + change.insert + result.slice(change.to);
+  }
+  return result;
+}
 
 /** Runs a command on a document where `¦` marks the cursor right after the typed `/query`. */
 function run(id: SlashCommandId, documentWithCursor: string) {
@@ -34,7 +47,6 @@ describe("slash command definitions", () => {
       expect(command.label).toBeTruthy();
       expect(command.detail).toBeTruthy();
     }
-    expect(() => getSlashCommand("nope" as SlashCommandId)).toThrow();
   });
 
   it("filters by label prefix, keywords and fuzzy matches", () => {
