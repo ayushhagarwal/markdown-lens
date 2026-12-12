@@ -84,7 +84,7 @@
     "brace-expansion": "^5.0.12",
     "dompurify": "^3.4.17",
     "js-yaml": "^4.3.2",
-    "minimatch": "^11.0.9",
+    "minimatch": "^11.0.11",
     "nanoid": "^3.3.18",
     "postcss": "$postcss",
     "postcss-selector-parser": "^6.1.6",
