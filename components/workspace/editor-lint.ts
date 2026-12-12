@@ -1,4 +1,4 @@
-import { lintGutter, linter, nextDiagnostic, openLintPanel, type Diagnostic } from "@codemirror/lint";
+import { lintGutter, linter, type Diagnostic } from "@codemirror/lint";
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { formatMarkdown, selectLintFixes, type MarkdownFormatOptions } from "@/lib/markdown-format";
@@ -54,16 +54,6 @@ export function toDiagnostic(issue: MarkdownIssue): Diagnostic {
         ]
       : undefined,
   };
-}
-
-/** Opens and focuses CodeMirror's lint panel. */
-export function openMarkdownLintPanel(view: EditorView) {
-  return openLintPanel(view);
-}
-
-/** Moves the selection to the next lint issue (wraps around). */
-export function nextMarkdownIssue(view: EditorView) {
-  return nextDiagnostic(view);
 }
 
 /**
