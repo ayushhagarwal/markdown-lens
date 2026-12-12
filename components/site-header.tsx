@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BrandIcon } from "@/components/brand-icon";
 import { GithubStarLink } from "@/components/github-star-link";
 import { SupportLink } from "@/components/support-link";
+import { FeedbackLink } from "@/components/feedback-link";
 import { useLandingFilePicker } from "@/components/landing-import-surface";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { primaryNav } from "@/lib/site";
@@ -136,6 +137,7 @@ export function SiteHeader({ wide = false }: { wide?: boolean }) {
             <ConvertFileControl className="btn-primary mt-2" onActivate={() => setOpen(false)} />
             <GithubStarLink variant="button" className="mt-1 h-12" onClick={() => setOpen(false)} />
             <SupportLink variant="button" className="h-12" onClick={() => setOpen(false)} />
+            <FeedbackLink className="mt-1" onClick={() => setOpen(false)} />
           </nav>
           </div>
         </>

@@ -6,6 +6,8 @@ export const siteConfig = {
   githubUrl: "https://github.com/ayushhagarwal/markdown-lens",
   /** Buy Me a Coffee page. A plain link: no widget script, so nothing third-party loads on the site. */
   supportUrl: "https://buymeacoffee.com/ayushdev",
+  /** Where bug reports and feature requests go. */
+  supportEmail: "support@ayushdev.com",
   title: "Free Local Markdown Editor and Document Converter | Markdown Lens",
   description:
     "Markdown Lens is a free, privacy-first Markdown editor and document-to-Markdown workbench with local PDF, Word, PowerPoint, Excel, HTML, EPUB, data, archive, and image OCR conversion plus editable GitHub-style previews.",
@@ -47,6 +49,27 @@ export const siteConfig = {
     "Light and dark mode",
   ],
 };
+
+/**
+ * Opens a bug report or feature request email. The body is a short template
+ * with the app version; nothing about the person or their documents is added.
+ */
+export const feedbackMailto = `mailto:${siteConfig.supportEmail}?${new URLSearchParams({
+  subject: "Markdown Lens bug and feature request",
+  body: [
+    "Bug or feature request:",
+    "",
+    "What happened, or what would you like Markdown Lens to do?",
+    "",
+    "",
+    "Steps to reproduce (for a bug):",
+    "",
+    "",
+    `Markdown Lens ${siteConfig.softwareVersion}`,
+  ].join("\n"),
+})
+  .toString()
+  .replace(/\+/g, "%20")}`;
 
 export const primaryNav = [
   { href: "/pdf-to-markdown", label: "PDF" },

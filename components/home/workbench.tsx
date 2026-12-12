@@ -6,6 +6,7 @@ import { ArrowRight, BookOpen, FilePlus, Files, FileText, LayoutGrid, Search, Sh
 import { BrandIcon } from "@/components/brand-icon";
 import { GithubStarLink } from "@/components/github-star-link";
 import { SupportLink } from "@/components/support-link";
+import { FeedbackLink } from "@/components/feedback-link";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ToolIcon } from "@/components/tool-icon";
 import { ConvertFileButton, TrySamplePdfButton, useLandingFilePicker } from "@/components/landing-import-surface";
@@ -158,6 +159,9 @@ function WorkbenchRail({ stage, onPickStage, onFindTool }: { stage: StageFilter;
             animated
             className="h-10 w-full border-accent/40 bg-accent/10 text-foreground hover:border-accent/70 hover:bg-accent/20 [&_.support-icon]:text-accent focus-visible:ring-offset-panel"
           />
+        </div>
+        <div className="mt-3 border-t border-border pt-3">
+          <FeedbackLink />
         </div>
       </div>
     </aside>
