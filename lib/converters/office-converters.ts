@@ -1,7 +1,9 @@
 import { safeImageMimeTypeFromName } from "@/lib/asset-mime";
 import { XMLParser } from "fast-xml-parser";
 import { strFromU8 } from "fflate";
-import type { LocalConverter } from "@/lib/converters/types";
+import type { ConversionContext, ConversionResult, LocalConverter } from "@/lib/converters/types";
+
+type ConversionAsset = ConversionResult["assets"][number];
 import { ConverterError, throwIfAborted } from "@/lib/converters/error";
 import {
   assertFileAllowed,
@@ -18,6 +20,15 @@ import {
 } from "@/lib/converters/helpers";
 import { extractBoundedZip } from "@/lib/converters/bounded-zip";
 import { htmlToMarkdown } from "@/lib/converters/text-converters";
+import {
+  parseChart,
+  parseNotes,
+  parseRelationships,
+  parseSlide,
+  parseSlideOrder,
+  type ParsedSlide,
+  type Relationship,
+} from "@/lib/converters/pptx";
 
 const MAX_OFFICE_XML_BYTES = 8 * 1024 * 1024;
 const MAX_EXCEL_ROW = 1_048_576;
@@ -43,7 +54,7 @@ export const spreadsheetConverter: LocalConverter = {
     context.onProgress({ stage: "opening", message: `Opening workbook “${file.name}”…` });
     const { entries: archive } = await extractBoundedZip(
       file,
-      context,
+      officePackageContext(context),
       (entry) =>
         !entry.directory &&
         (entry.name === "xl/workbook.xml" ||
@@ -125,17 +136,22 @@ export const presentationConverter: LocalConverter = {
     assertFileAllowed(file, context);
     const { entries: archive } = await extractBoundedZip(
       file,
-      context,
+      officePackageContext(context),
       (entry) =>
         !entry.directory &&
-        (entry.name.startsWith("ppt/slides/") ||
+        (entry.name === "ppt/presentation.xml" ||
+          entry.name === "ppt/_rels/presentation.xml.rels" ||
+          entry.name.startsWith("ppt/slides/") ||
           entry.name.startsWith("ppt/notesSlides/") ||
+          /^ppt\/charts\/chart\d+\.xml$/.test(entry.name) ||
           entry.name.startsWith("ppt/media/")),
     );
-    const slidePaths = Object.keys(archive)
-      .filter((path) => /^ppt\/slides\/slide\d+\.xml$/.test(path))
-      .sort(numericPathSort);
+    const slidePaths = orderedSlidePaths(archive);
+    const hasSlideRelationships = slidePaths.some((path) => archive[slideRelationshipsPath(path)]);
+    const assets = new PresentationAssets(archive, context);
     const sections: string[] = [];
+    let tables = 0;
+    let charts = 0;
     for (let index = 0; index < slidePaths.length; index += 1) {
       throwIfAborted(context.signal);
       context.onProgress({
@@ -144,15 +160,66 @@ export const presentationConverter: LocalConverter = {
         total: slidePaths.length,
         message: `Converting slide ${index + 1} of ${slidePaths.length}…`,
       });
-      const texts = xmlTextRuns(readArchiveText(archive, slidePaths[index]));
-      const notesPath = `ppt/notesSlides/notesSlide${index + 1}.xml`;
-      const notes = archive[notesPath] ? xmlTextRuns(readArchiveText(archive, notesPath)) : [];
-      const heading = texts[0] || `Slide ${index + 1}`;
-      const body = texts.slice(1).filter((text) => text !== heading);
+      const slidePath = slidePaths[index];
+      const slideXml = readArchiveText(archive, slidePath);
+      const relationships = archive[slideRelationshipsPath(slidePath)]
+        ? parseRelationships(readArchiveText(archive, slideRelationshipsPath(slidePath)))
+        : new Map<string, Relationship>();
+      const notesTarget = [...relationships.values()].find(
+        (relation) => !relation.external && relation.type.endsWith("/notesSlide"),
+      );
+      const notesPath = notesTarget
+        ? resolveArchivePath(slidePath, notesTarget.target)
+        : hasSlideRelationships
+          ? undefined
+          : `ppt/notesSlides/notesSlide${index + 1}.xml`;
+      const notes = notesPath && archive[notesPath] ? parseNotes(readArchiveText(archive, notesPath)) : [];
+      const slide = parseSlide(slideXml) ?? legacySlide(slideXml);
+
+      const blocks = [...slide.blocks];
+      let heading = slide.title;
+      if (!heading) {
+        // No title placeholder: promote the first line of text, as PowerPoint's outline view does.
+        const first = blocks.find((block) => block.kind === "text");
+        if (first?.kind === "text") {
+          heading = first.paragraphs[0].text;
+          const rest = first.paragraphs.slice(1).filter((paragraph) => paragraph.text !== heading);
+          blocks.splice(blocks.indexOf(first), 1, ...(rest.length ? [{ ...first, paragraphs: rest }] : []));
+        }
+      }
+
+      const body: string[] = [];
+      for (const block of blocks) {
+        if (block.kind === "text") {
+          body.push(
+            block.paragraphs
+              .map((paragraph) => `${"  ".repeat(paragraph.level)}${markdownListItem(paragraph.text)}`)
+              .join("\n"),
+          );
+        } else if (block.kind === "table") {
+          tables += 1;
+          body.push(matrixToMarkdown(block.rows, context.limits));
+        } else if (block.kind === "chart") {
+          const relation = relationships.get(block.relationshipId);
+          const chartPath = relation && !relation.external ? resolveArchivePath(slidePath, relation.target) : "";
+          const chart = archive[chartPath] ? parseChart(readArchiveText(archive, chartPath)) : null;
+          if (!chart) continue;
+          charts += 1;
+          const label = chart.title ? `${chart.type}: ${chart.title}` : chart.type;
+          body.push(`${markdownHeading(3, label)}\n\n${matrixToMarkdown(chart.rows, context.limits)}`);
+        } else {
+          const relation = relationships.get(block.relationshipId);
+          if (!relation || relation.external) continue;
+          const asset = assets.add(resolveArchivePath(slidePath, relation.target), block.altText);
+          if (!asset) continue;
+          const alt = escapeMarkdownText(block.altText) || `Image from slide ${index + 1}`;
+          body.push(`![${alt}](assets/${asset.name})`);
+        }
+      }
       sections.push(
         [
           markdownHeading(2, heading, `Slide ${index + 1}`),
-          body.map(markdownListItem).join("\n"),
+          ...body,
           notes.length
             ? `${markdownHeading(3, "Speaker notes")}\n\n${escapeMarkdownText(notes.join(" "))}`
             : "",
@@ -161,52 +228,108 @@ export const presentationConverter: LocalConverter = {
           .join("\n\n"),
       );
     }
-    const mediaEntries = Object.entries(archive)
-      .filter(([path]) => path.startsWith("ppt/media/") && !path.endsWith("/"))
-      // SVG would be scriptable behind a same-origin blob URL; other media is stored as JPEG-typed bytes.
-      .filter(([path]) => !/\.svgz?$/i.test(path))
-    const totalAssetBytes = mediaEntries.reduce((total, [, bytes]) => total + bytes.byteLength, 0);
-    if (
-      mediaEntries.length > context.limits.maxAssets ||
-      mediaEntries.some(([, bytes]) => bytes.byteLength > context.limits.maxAssetBytes) ||
-      totalAssetBytes > context.limits.maxTotalAssetBytes
-    ) {
-      throw new ConverterError(
-        "resource-limit",
-        "This presentation contains too many or too-large media assets.",
-      );
+
+    const markdownSections = [...sections];
+    if (!hasSlideRelationships) {
+      // Without relationship parts there is no way to tell which slide shows which picture,
+      // so keep every media file and attach it to the slide with the same position.
+      Object.keys(archive)
+        .filter((path) => path.startsWith("ppt/media/"))
+        .sort(numericPathSort)
+        .forEach((path, index) => {
+          const asset = assets.add(path, "");
+          if (asset && markdownSections[index] !== undefined) {
+            markdownSections[index] += `\n\n![Image from slide ${index + 1}](assets/${asset.name})`;
+          }
+        });
     }
-    const usedAssetNames = new Set<string>();
-    const assets = mediaEntries.map(([path, bytes]) => {
-      const name = safeAssetFileName(path, usedAssetNames);
-      return {
-        name,
-        mimeType: mediaType(path),
-        blob: new Blob([copyBytes(bytes)], { type: mediaType(path) }),
-        sourceLocation: path,
-        altText: "Image extracted from presentation",
-      };
-    });
     const title = titleFromFile(file);
-    const markdownSections = sections.map((section, index) => {
-      const asset = assets[index];
-      if (!asset) return section;
-      return `${section}\n\n![Image from slide ${index + 1}](assets/${asset.name})`;
-    });
     const markdown = `${markdownHeading(1, title)}\n\n${markdownSections.join("\n\n---\n\n")}\n`;
     assertNonEmpty(sections.join(""), "PowerPoint presentation");
     assertGeneratedMarkdown(markdown, context, "PowerPoint presentation");
+    const extracted = assets.list();
     return baseResult(file, {
       converterId: this.id,
       detectedFormat: "pptx",
       title,
       markdown,
-      assets,
-      warnings: assets.length ? [`${assets.length} slide image${assets.length === 1 ? " was" : "s were"} extracted as document assets.`] : [],
-      statistics: { slides: slidePaths.length, images: assets.length },
+      assets: extracted,
+      warnings: extracted.length
+        ? [`${extracted.length} slide image${extracted.length === 1 ? " was" : "s were"} extracted as document assets.`]
+        : [],
+      statistics: { slides: slidePaths.length, images: extracted.length, tables, charts },
     });
   },
 };
+
+/** Collects each referenced media file once, within the converter's asset limits. */
+class PresentationAssets {
+  private readonly byPath = new Map<string, ConversionAsset>();
+  private readonly usedNames = new Set<string>();
+  private totalBytes = 0;
+
+  constructor(
+    private readonly archive: Record<string, Uint8Array>,
+    private readonly context: ConversionContext,
+  ) {}
+
+  add(path: string, altText: string) {
+    const existing = this.byPath.get(path);
+    if (existing) return existing;
+    const bytes = this.archive[path];
+    // SVG would be scriptable behind a same-origin blob URL; other media is stored as JPEG-typed bytes.
+    if (!bytes || !path.startsWith("ppt/media/") || /\.svgz?$/i.test(path)) return undefined;
+    const { limits } = this.context;
+    this.totalBytes += bytes.byteLength;
+    if (
+      this.byPath.size + 1 > limits.maxAssets ||
+      bytes.byteLength > limits.maxAssetBytes ||
+      this.totalBytes > limits.maxTotalAssetBytes
+    ) {
+      throw new ConverterError("resource-limit", "This presentation contains too many or too-large media assets.");
+    }
+    const asset: ConversionAsset = {
+      name: safeAssetFileName(path, this.usedNames),
+      mimeType: mediaType(path),
+      blob: new Blob([copyBytes(bytes)], { type: mediaType(path) }),
+      sourceLocation: path,
+      altText: altText || "Image extracted from presentation",
+    };
+    this.byPath.set(path, asset);
+    return asset;
+  }
+
+  list() {
+    return [...this.byPath.values()];
+  }
+}
+
+/** Slide parts in presentation order, falling back to file-name order. */
+function orderedSlidePaths(archive: Record<string, Uint8Array>) {
+  const available = Object.keys(archive)
+    .filter((path) => /^ppt\/slides\/slide\d+\.xml$/.test(path))
+    .sort(numericPathSort);
+  if (!archive["ppt/presentation.xml"] || !archive["ppt/_rels/presentation.xml.rels"]) return available;
+  const relationships = parseRelationships(readArchiveText(archive, "ppt/_rels/presentation.xml.rels"));
+  const ordered = parseSlideOrder(readArchiveText(archive, "ppt/presentation.xml"))
+    .map((id) => relationships.get(id))
+    .filter((relation): relation is Relationship => Boolean(relation && !relation.external))
+    .map((relation) => resolveArchivePath("ppt/presentation.xml", relation.target))
+    .filter((path) => available.includes(path));
+  const unique = [...new Set(ordered)];
+  return unique.length ? unique : available;
+}
+
+function slideRelationshipsPath(slidePath: string) {
+  const name = slidePath.split("/").pop();
+  return `ppt/slides/_rels/${name}.rels`;
+}
+
+/** Text-run fallback for slide parts without a shape tree. */
+function legacySlide(xml: string): ParsedSlide {
+  const paragraphs = xmlTextRuns(xml).map((text) => ({ text, level: 0 }));
+  return { title: "", blocks: paragraphs.length ? [{ kind: "text", paragraphs }] : [] };
+}
 
 export const epubConverter: LocalConverter = {
   id: "epub",
@@ -259,6 +382,14 @@ export const epubConverter: LocalConverter = {
 };
 
 export const officeConverters = [spreadsheetConverter, presentationConverter, epubConverter];
+
+/** Applies the Office package file-count cap in place of the general archive cap. */
+function officePackageContext(context: ConversionContext): ConversionContext {
+  return {
+    ...context,
+    limits: { ...context.limits, maxArchiveEntries: context.limits.maxOfficePackageEntries },
+  };
+}
 
 function parseXml(archive: Record<string, Uint8Array>, path: string) {
   const bytes = archive[path];
