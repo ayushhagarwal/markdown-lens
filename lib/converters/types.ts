@@ -22,6 +22,11 @@ export type ConversionContext = {
 export type ConversionLimits = {
   maxFileBytes: number;
   maxArchiveEntries: number;
+  /**
+   * File-count cap for Office packages (PPTX, XLSX). They hold many small XML parts,
+   * and only the parts a converter selects are inflated, so the byte limits still apply.
+   */
+  maxOfficePackageEntries: number;
   maxArchiveEntryBytes: number;
   maxExpandedBytes: number;
   maxCompressionRatio: number;
@@ -72,6 +77,7 @@ export type LocalConverter = {
 export const DEFAULT_CONVERSION_LIMITS: ConversionLimits = {
   maxFileBytes: 100 * 1024 * 1024,
   maxArchiveEntries: 100,
+  maxOfficePackageEntries: 2_000,
   maxArchiveEntryBytes: 32 * 1024 * 1024,
   maxExpandedBytes: 128 * 1024 * 1024,
   maxCompressionRatio: 200,
