@@ -14,7 +14,7 @@ import rehypeSlug from "rehype-slug";
  * `id`/`name` prefixed with `user-content-`), plus the math classes that
  * remark-math puts on code so KaTeX can still find them.
  */
-export const previewSanitizeSchema: SanitizeSchema = {
+const previewSanitizeSchema: SanitizeSchema = {
   ...defaultSchema,
   attributes: {
     ...defaultSchema.attributes,
@@ -36,7 +36,7 @@ const ALERT_TITLES: Record<string, string> = {
  * Turns GitHub alert blockquotes (`> [!NOTE]` on its own first line) into
  * `div.markdown-alert.markdown-alert-<type>` with a title, as GitHub renders them.
  */
-export function rehypeGithubAlerts() {
+function rehypeGithubAlerts() {
   return (tree: Root) => {
     visitElements(tree, (element) => {
       if (element.tagName !== "blockquote") return;
@@ -81,7 +81,7 @@ function takeAlertMarker(blockquote: Element) {
  * links that point at them. Point same-page links at the prefixed id when only
  * that one exists, so footnotes and `<a href="#x">` to `<div id="x">` still work.
  */
-export function rehypeFragmentLinks(prefix = "user-content-") {
+function rehypeFragmentLinks(prefix = "user-content-") {
   return (tree: Root) => {
     const ids = new Set<string>();
     visitElements(tree, (element) => {

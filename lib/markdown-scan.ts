@@ -117,7 +117,7 @@ export function splitLines(markdown: string) {
   return lines;
 }
 
-export function indentWidth(text: string) {
+function indentWidth(text: string) {
   let width = 0;
   for (let index = 0; index < text.length; index++) {
     const code = text.charCodeAt(index);
@@ -132,7 +132,7 @@ export function leadingWhitespace(text: string) {
   return /^[ \t]*/.exec(text)?.[0] ?? "";
 }
 
-export function hasUnescapedPipe(text: string) {
+function hasUnescapedPipe(text: string) {
   let index = text.indexOf("|");
   while (index !== -1) {
     if (index === 0 || text[index - 1] !== "\\") return true;
@@ -241,7 +241,7 @@ export function maskInline(text: string) {
 }
 
 /** Masks only inline code spans (same length as `text`). */
-export function maskCodeSpans(text: string) {
+function maskCodeSpans(text: string) {
   if (!text.includes("`")) return text;
   let result = "";
   let last = 0;

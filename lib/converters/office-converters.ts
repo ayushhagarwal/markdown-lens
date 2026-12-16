@@ -331,7 +331,7 @@ function legacySlide(xml: string): ParsedSlide {
   return { title: "", blocks: paragraphs.length ? [{ kind: "text", paragraphs }] : [] };
 }
 
-export const epubConverter: LocalConverter = {
+const epubConverter: LocalConverter = {
   id: "epub",
   label: "EPUB book",
   extensions: ["epub"],

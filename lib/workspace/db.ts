@@ -56,7 +56,6 @@ export type WorkspaceStorageStatus =
 
 const memoryDocuments = new Map<string, DocumentRecord>();
 const memoryAssets = new Map<string, DocumentAsset>();
-const memoryQuarantine = new Map<string, QuarantinedWorkspaceRecord>();
 const memoryVersions = new Map<string, DocumentVersion>();
 const storageListeners = new Set<(status: WorkspaceStorageStatus) => void>();
 let storageStatus: WorkspaceStorageStatus = { mode: "persistent", message: null };
@@ -93,10 +92,6 @@ function database() {
     }
   }
   return databasePromise;
-}
-
-export function getWorkspaceStorageStatus() {
-  return storageStatus;
 }
 
 export function subscribeToWorkspaceStorage(
@@ -403,13 +398,6 @@ export async function getDocumentAssets(documentId: string, assetIds: readonly s
   );
 }
 
-export async function listQuarantinedRecords() {
-  return withStorage(
-    (db) => db.getAllFromIndex("quarantine", "by-quarantined"),
-    () => [...memoryQuarantine.values()],
-  );
-}
-
 export async function exportWorkspace() {
   const [rawDocuments, rawAssets] = await withStorage(
     (db) => Promise.all([db.getAll("documents"), db.getAll("assets")]),
@@ -535,14 +523,7 @@ function readValidMemoryDocuments() {
   for (const [key, record] of memoryDocuments) {
     try {
       validRecords.push(validateDocumentRecord(record, "stored document"));
-    } catch (error) {
-      const quarantined = createQuarantinedRecord(
-        "documents",
-        key,
-        record,
-        error instanceof Error ? error.message : "Document schema validation failed.",
-      );
-      memoryQuarantine.set(quarantined.id, quarantined);
+    } catch {
       memoryDocuments.delete(key);
     }
   }
@@ -661,14 +642,8 @@ async function activateMemoryFallback(db: IDBPDatabase<MarkdownLensSchema> | nul
         try {
           const validated = validateDocumentRecord(document, "stored document");
           memoryDocuments.set(validated.id, validated);
-        } catch (error) {
-          const quarantined = createQuarantinedRecord(
-            "documents",
-            getRecordId(document),
-            document,
-            error instanceof Error ? error.message : "Document schema validation failed.",
-          );
-          memoryQuarantine.set(quarantined.id, quarantined);
+        } catch {
+          // Leave the malformed record in IndexedDB; it is quarantined on the next persistent read.
         }
       }
       const versions = await db.getAll("versions").catch(() => []);
@@ -676,17 +651,7 @@ async function activateMemoryFallback(db: IDBPDatabase<MarkdownLensSchema> | nul
         if (isStoredDocumentVersion(version)) memoryVersions.set(version.id, version);
       }
       for (const asset of assets as unknown[]) {
-        if (isStoredDocumentAsset(asset)) {
-          memoryAssets.set(asset.id, asset);
-        } else {
-          const quarantined = createQuarantinedRecord(
-            "assets",
-            getRecordId(asset),
-            asset,
-            "Asset schema validation failed.",
-          );
-          memoryQuarantine.set(quarantined.id, quarantined);
-        }
+        if (isStoredDocumentAsset(asset)) memoryAssets.set(asset.id, asset);
       }
     } catch {
       // Retain any records already copied into the in-memory workspace.
@@ -700,12 +665,6 @@ async function activateMemoryFallback(db: IDBPDatabase<MarkdownLensSchema> | nul
       "Persistent browser storage is unavailable. Changes will last only until this page is closed or reloaded. Export a workspace backup to keep a copy.",
   };
   for (const listener of storageListeners) listener(storageStatus);
-}
-
-function getRecordId(value: unknown) {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return "unknown";
-  const id = (value as Record<string, unknown>).id;
-  return typeof id === "string" ? id : "unknown";
 }
 
 function readLocalStorage(key: string) {

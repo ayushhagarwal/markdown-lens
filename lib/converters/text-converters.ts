@@ -32,7 +32,7 @@ export async function htmlToMarkdown(html: string) {
     .trim();
 }
 
-export const markdownConverter: LocalConverter = {
+const markdownConverter: LocalConverter = {
   id: "markdown",
   label: "Markdown or text",
   extensions: ["md", "markdown", "txt"],

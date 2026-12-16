@@ -66,7 +66,7 @@ export type MarkdownLintOptions = {
   maxIssues?: number;
 };
 
-export const DEFAULT_MAX_LINT_ISSUES = 500;
+const DEFAULT_MAX_LINT_ISSUES = 500;
 
 export const MARKDOWN_LINT_RULES: readonly MarkdownLintRule[] = [
   { id: "unclosed-code-fence", severity: "error", fixable: true, description: "A fenced code block is never closed, so the rest of the document renders as code." },
@@ -560,7 +560,7 @@ export function lintMarkdown(markdown: string, options: MarkdownLintOptions = {}
 }
 
 /** Plain text of a heading as rendered (used for GitHub-style slugs). */
-export function headingPlainText(raw: string) {
+function headingPlainText(raw: string) {
   const codes: string[] = [];
   const escapes: string[] = [];
   const text = raw

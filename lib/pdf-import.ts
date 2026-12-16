@@ -10,7 +10,7 @@ import {
 import { ConverterError, throwIfAborted } from "@/lib/converters/error";
 import { createPdfOcrEngine, hasTextLayer, type PdfOcrEngine } from "@/lib/pdf-ocr";
 
-export const PDF_SIZE_LIMIT_BYTES = 100 * 1024 * 1024;
+const PDF_SIZE_LIMIT_BYTES = 100 * 1024 * 1024;
 
 export type PdfImportProgress = {
   currentPage: number;

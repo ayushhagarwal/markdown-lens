@@ -6,7 +6,7 @@ const MERMAID_AUTO_KEY = "markdown-lens:render-diagrams";
 const mermaidAutoListeners = new Set<() => void>();
 
 /** Whether the user chose to render Mermaid diagrams without a click each time. Off by default. */
-export function readMermaidAutoRender() {
+function readMermaidAutoRender() {
   try {
     return window.localStorage.getItem(MERMAID_AUTO_KEY) === "1";
   } catch {

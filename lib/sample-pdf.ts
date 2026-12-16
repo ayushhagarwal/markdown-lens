@@ -31,7 +31,7 @@ function pdfString(text: string) {
   return `(${text.replace(/[\\()]/g, (character) => `\\${character}`)})`;
 }
 
-export function createSamplePdfBytes() {
+function createSamplePdfBytes() {
   const content = [
     "BT",
     ...SAMPLE_LINES.map((line) => `/F1 ${line.size} Tf 1 0 0 1 ${line.x} ${line.y} Tm ${pdfString(line.text)} Tj`),

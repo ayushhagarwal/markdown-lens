@@ -44,8 +44,8 @@ describe("slash command definitions", () => {
   it("has unique ids and a label and detail for every item", () => {
     expect(new Set(SLASH_COMMANDS.map((command) => command.id)).size).toBe(SLASH_COMMANDS.length);
     for (const command of SLASH_COMMANDS) {
-      expect(command.label).toBeTruthy();
-      expect(command.detail).toBeTruthy();
+      expect(command.label.trim()).not.toBe("");
+      expect(command.detail.trim()).not.toBe("");
     }
   });
 

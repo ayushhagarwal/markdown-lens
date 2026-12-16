@@ -4,8 +4,8 @@ const SAMPLE_PAGE = {
   title: "Sample handbook",
   lines: [
     { text: "Sample handbook", x: 72, y: 720, fontSize: 22 },
-    { text: "Overview", x: 72, y: 688, fontSize: 12 },
-    { text: "Keep decisions documented.", x: 72, y: 668, fontSize: 12 },
+    { text: "Overview", x: 72, y: 688, fontSize: 20 },
+    { text: "Keep decisions written down so the next person can follow them.", x: 72, y: 668, fontSize: 12 },
   ],
 };
 

@@ -98,7 +98,7 @@ export const converterLinks = [
  * `dateModified`, and the IndexNow workflow, which only resubmits URLs whose
  * `lastmod` changed.
  */
-export const pageModified: Record<string, string> = {
+const pageModified: Record<string, string> = {
   "": "2026-12-04",
   "/pdf-to-markdown": "2026-11-30",
   "/word-to-markdown": "2026-11-30",

@@ -8,7 +8,7 @@ export const defaultOgImage = {
   alt: "Markdown Lens local Markdown editor and document-to-Markdown workspace",
 } as const;
 
-export function brandedTitle(title: string) {
+function brandedTitle(title: string) {
   return title.includes("Markdown Lens") ? title : `${title} | Markdown Lens`;
 }
 

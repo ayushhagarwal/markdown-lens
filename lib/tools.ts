@@ -41,7 +41,7 @@ export function parseEditorTool(value: string | null | undefined): EditorToolId 
   return value && (editorToolIds as readonly string[]).includes(value) ? (value as EditorToolId) : null;
 }
 
-export function editorToolHref(tool: EditorToolId) {
+function editorToolHref(tool: EditorToolId) {
   return `/editor?tool=${tool}`;
 }
 

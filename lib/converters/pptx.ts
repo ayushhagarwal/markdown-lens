@@ -32,7 +32,7 @@ const orderedParser = new XMLParser({
 const CHROME_PLACEHOLDERS = new Set(["sldNum", "dt", "ftr", "hdr", "sldImg"]);
 const TITLE_PLACEHOLDERS = new Set(["title", "ctrTitle"]);
 
-export function parseOrderedXml(xml: string): XmlNode[] {
+function parseOrderedXml(xml: string): XmlNode[] {
   return orderedParser.parse(xml) as XmlNode[];
 }
 

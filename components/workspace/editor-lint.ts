@@ -30,7 +30,7 @@ export function markdownLintExtension(options: MarkdownLintExtensionOptions = {}
   ];
 }
 
-export function toDiagnostic(issue: MarkdownIssue): Diagnostic {
+function toDiagnostic(issue: MarkdownIssue): Diagnostic {
   const fix = issue.fix;
   return {
     from: issue.from,

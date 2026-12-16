@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { siteConfig } from "@/lib/site";
 
-export const ogSize = { width: 1200, height: 630 };
+const ogSize = { width: 1200, height: 630 };
 
 /** Shared social preview layout so every page's image keeps the same brand frame. */
 export function renderOgImage({

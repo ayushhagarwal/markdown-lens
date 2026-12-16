@@ -2,7 +2,7 @@ import type { PDFPageProxy } from "pdfjs-dist";
 import type { PdfTextSpan } from "@/lib/pdf-to-markdown";
 
 /** Pages with fewer visible characters than this are treated as scanned images. */
-export const MIN_TEXT_LAYER_CHARACTERS = 20;
+const MIN_TEXT_LAYER_CHARACTERS = 20;
 /** About 300 DPI, which is what Tesseract is tuned for. */
 const TARGET_OCR_SCALE = 300 / 72;
 const MAX_OCR_CANVAS_PIXELS = 10_000_000;
@@ -25,7 +25,7 @@ export type OcrPageResult = {
   words: number;
 };
 
-export function visibleCharacterCount(spans: Pick<PdfTextSpan, "text">[]) {
+function visibleCharacterCount(spans: Pick<PdfTextSpan, "text">[]) {
   return spans.reduce((total, span) => total + span.text.replace(/\s/g, "").length, 0);
 }
 

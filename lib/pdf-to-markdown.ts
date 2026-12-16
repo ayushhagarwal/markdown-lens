@@ -302,7 +302,7 @@ function pageToMarkdown(page: PreparedPage, bodyFontSize: number, stats: { table
  * the horizontal bands that some segment covers, separated by gaps no row
  * crosses, so left-, right- and centre-aligned columns all work.
  */
-export function detectTable(lines: PdfLine[], start: number) {
+function detectTable(lines: PdfLine[], start: number) {
   const first = lines[start];
   if (!first || first.segments.length < 2) return null;
 

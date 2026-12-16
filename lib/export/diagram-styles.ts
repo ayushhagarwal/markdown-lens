@@ -23,7 +23,7 @@ const PRESENTATION_PROPERTIES = [
   "display",
 ] as const;
 
-export const DIAGRAM_HOST_SELECTOR = "[role='img'][aria-label='Mermaid diagram']";
+const DIAGRAM_HOST_SELECTOR = "[role='img'][aria-label='Mermaid diagram']";
 
 /** Values are written into attributes; anything that could reference a resource is skipped. */
 const UNSAFE_VALUE = /url\s*\(|\\|[<>]|@import|expression\s*\(/i;

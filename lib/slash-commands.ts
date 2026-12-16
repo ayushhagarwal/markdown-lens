@@ -79,7 +79,7 @@ function cursorAtEnd(text: string): SlashTemplate {
   return { text, selection: [text.length, text.length] };
 }
 
-export function formatLocalDate(date: Date) {
+function formatLocalDate(date: Date) {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }

@@ -5,7 +5,7 @@ const URI_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345
 const URI_VALUES = new Map([...URI_ALPHABET].map((character, index) => [character, index]));
 export const SHARE_FRAGMENT_LIMIT = 32_000;
 export const SHARE_MARKDOWN_LIMIT = 200_000;
-export const SHARE_DECODE_WORK_LIMIT = 1_000_000;
+const SHARE_DECODE_WORK_LIMIT = 1_000_000;
 
 export type ShareFragmentPreview = {
   fragment: string;
@@ -54,7 +54,7 @@ export function inspectShareFragment(hash: string): ShareFragmentPreview | null 
   return { fragment: hash, compressedCharacters: payload.length };
 }
 
-export function decompressSharePayloadBounded(payload: string) {
+function decompressSharePayloadBounded(payload: string) {
   const state = {
     value: valueAt(payload, 0),
     position: 32,

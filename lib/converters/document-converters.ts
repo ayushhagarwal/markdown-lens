@@ -2,7 +2,7 @@ import type { LocalConverter } from "@/lib/converters/types";
 import { ConverterError } from "@/lib/converters/error";
 import { assertFileAllowed, baseResult, matchesFile } from "@/lib/converters/helpers";
 
-export const pdfConverter: LocalConverter = {
+const pdfConverter: LocalConverter = {
   id: "pdf",
   label: "PDF document",
   extensions: ["pdf"],
@@ -83,7 +83,7 @@ export const pdfConverter: LocalConverter = {
   },
 };
 
-export const wordConverter: LocalConverter = {
+const wordConverter: LocalConverter = {
   id: "word",
   label: "Word document",
   extensions: ["docx"],
@@ -117,7 +117,7 @@ export const wordConverter: LocalConverter = {
   },
 };
 
-export const legacyOfficeConverter: LocalConverter = {
+const legacyOfficeConverter: LocalConverter = {
   id: "legacy-office",
   label: "Legacy Office document",
   extensions: ["doc", "ppt", "xls"],

@@ -12,12 +12,10 @@ import {
   exportWorkspace,
   getDocument,
   getDocumentAssets,
-  getWorkspaceStorageStatus,
   importWorkspace,
   initializeWorkspace,
   listDocuments,
   listDocumentVersions,
-  listQuarantinedRecords,
   moveDocumentToTrash,
   permanentlyDeleteDocument,
   putAssets,
@@ -46,8 +44,7 @@ describe("IndexedDB workspace", () => {
   test("migrates the legacy draft once and survives a new database connection", async () => {
     localStorage.setItem("markdown-lens:draft", "# Migrated draft\n\nKept locally.");
 
-    await initializeWorkspace();
-    expect(getWorkspaceStorageStatus().mode).toBe("persistent");
+    expect((await initializeWorkspace()).mode).toBe("persistent");
     expect(localStorage.getItem("markdown-lens:workspace-migrated-v1")).toBe("1");
 
     let documents = await listDocuments();
@@ -275,7 +272,11 @@ describe("IndexedDB workspace", () => {
     await permanentlyDeleteDocument(versioned.id);
     expect(await listDocumentVersions(versioned.id)).toEqual([]);
 
-    expect(await listQuarantinedRecords()).toEqual(
+    await closeWorkspaceDatabase();
+    const inspectDb = await openDB(DATABASE_NAME, 3);
+    const quarantined = await inspectDb.getAll("quarantine");
+    inspectDb.close();
+    expect(quarantined).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           sourceStore: "documents",

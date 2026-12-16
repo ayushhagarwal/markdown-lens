@@ -11,7 +11,7 @@ export const dialogConfirmButton = cn(dialogButtonBase, "bg-accent font-semibold
 export const dialogDangerButton = cn(dialogButtonBase, "bg-danger font-semibold text-background shadow-soft hover:bg-danger/90 focus-visible:ring-danger");
 
 /** Moves focus into the dialog, traps Tab, closes on Escape, and restores focus on close. */
-export function useDialogFocus(onClose: () => void) {
+function useDialogFocus(onClose: () => void) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const dialog = dialogRef.current;

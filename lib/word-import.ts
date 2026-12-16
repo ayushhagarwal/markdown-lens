@@ -11,13 +11,13 @@ import {
 import { ConverterError } from "@/lib/converters/error";
 import { isSafeImageAssetMimeType, normalizeMimeType } from "@/lib/asset-mime";
 
-export const WORD_SIZE_LIMIT_BYTES = 100 * 1024 * 1024;
+const WORD_SIZE_LIMIT_BYTES = 100 * 1024 * 1024;
 
 export type WordImportProgress = {
   stage: "reading" | "converting" | "finishing";
 };
 
-export class WordImportError extends Error {
+class WordImportError extends Error {
   code: "too-large" | "legacy-doc" | "invalid" | "no-text" | "resource-limit" | "unknown";
 
   constructor(code: WordImportError["code"], message: string) {
