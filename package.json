@@ -3,8 +3,8 @@
   "version": "2.2.1",
   "private": true,
   "engines": {
-    "node": ">=26.13.1",
-    "npm": ">=11.20.0"
+    "node": ">=26.15.0",
+    "npm": ">=12.2.3"
   },
   "description": "A privacy-first local Markdown editor and document converter for PDF, Word, Office, HTML, EPUB, and images in the browser.",
   "scripts": {
@@ -25,23 +25,23 @@
     "test:a11y:mobile": "playwright test --grep @a11y --project=mobile"
   },
   "dependencies": {
-    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/lang-markdown": "^6.5.3",
     "@codemirror/search": "^6.7.3",
-    "@codemirror/view": "^6.44.0",
+    "@codemirror/view": "^6.44.3",
     "@tesseract.js-data/eng": "^1.0.0",
-    "@uiw/react-codemirror": "^4.25.13",
+    "@uiw/react-codemirror": "^4.25.14",
     "clsx": "^2.1.1",
     "fast-xml-parser": "^5.12.1",
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "github-slugger": "^2.0.0",
     "idb": "^8.0.4",
-    "lucide-react": "^1.88.0",
+    "lucide-react": "^1.92.0",
     "lz-string": "^1.5.0",
-    "mammoth": "^1.13.0",
+    "mammoth": "^1.13.1",
     "mdast-util-to-string": "^4.0.0",
-    "mermaid": "^12.3.0",
-    "next": "^16.4.6",
-    "papaparse": "^5.7.1",
+    "mermaid": "^12.4.1",
+    "next": "^16.5.2",
+    "papaparse": "^5.7.2",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -54,7 +54,7 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "remark-parse": "^11.0.0",
-    "tailwind-merge": "^3.7.1",
+    "tailwind-merge": "^3.7.3",
     "tesseract.js": "^7.0.0",
     "turndown": "^7.2.5",
     "turndown-plugin-gfm": "^1.0.2",
@@ -62,19 +62,19 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/mdast": "^4.0.4",
-    "@types/node": "^26.6.10",
-    "@types/papaparse": "^5.5.2",
-    "@types/react": "^19.3.3",
+    "@types/node": "^26.6.12",
+    "@types/papaparse": "^5.5.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/turndown": "^5.0.6",
-    "eslint": "^10.15.0",
-    "eslint-config-next": "^16.5.1",
-    "fake-indexeddb": "^6.2.8",
-    "jsdom": "^31.0.1",
-    "postcss": "^8.5.33",
+    "eslint": "^10.17.0",
+    "eslint-config-next": "^16.5.2",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^31.3.0",
+    "postcss": "^8.5.35",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
@@ -94,5 +94,5 @@
     "katex": "^0.18.11",
     "zod": "^4.6.7"
   },
-  "packageManager": "npm@11.20.0"
+  "packageManager": "npm@12.2.3"
 }
