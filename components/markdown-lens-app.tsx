@@ -714,7 +714,13 @@ export function MarkdownLensApp() {
   }, [activeDocumentId]);
 
   useEffect(() => {
-    if (!ready || !activeDocument || activeDocument.markdown === markdown) return;
+    if (!ready || !activeDocument) return;
+    if (activeDocument.markdown === markdown) {
+      // The edit was undone, or the document changed, before the pending save
+      // ran: its timer was cleared, so clear the status it set too.
+      setSaveState((state) => (state === "saving" ? "saved" : state));
+      return;
+    }
     setSaveState("saving");
     const timeout = window.setTimeout(() => void persistActiveDraft(), 400);
     return () => window.clearTimeout(timeout);

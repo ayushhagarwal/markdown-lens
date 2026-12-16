@@ -736,10 +736,27 @@ test("slash menu inserts a table, lint flags issues, and format fixes them", asy
   await expect(page.getByRole("heading", { name: "Title", level: 1 })).toBeVisible();
 });
 
+test("an edit undone before autosave does not leave the status on Saving", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "desktop editor fill");
+  await page.goto("/editor");
+  const documents = page.getByRole("complementary", { name: "Documents" });
+  await page.getByRole("button", { name: "New document" }).first().click();
+  await expect(documents.getByRole("button", { name: /^MD Untitled document/ })).toBeVisible();
+  const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
+  await editor.fill("# Draft");
+  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
+  await editor.press("End");
+  await editor.press("x");
+  await editor.press("Backspace");
+  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
+});
+
 test("versions open a side-by-side comparison", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "desktop dialog layout");
   await page.goto("/editor");
+  const documents = page.getByRole("complementary", { name: "Documents" });
   await page.getByRole("button", { name: "New document" }).first().click();
+  await expect(documents.getByRole("button", { name: /^MD Untitled document/ })).toBeVisible();
   const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
   await editor.fill("# Version one");
   await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
