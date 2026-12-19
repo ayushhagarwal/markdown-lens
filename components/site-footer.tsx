@@ -3,7 +3,7 @@ import { ShieldCheck } from "lucide-react";
 import { BrandIcon } from "@/components/brand-icon";
 import { GithubStarLink } from "@/components/github-star-link";
 import { SupportLink } from "@/components/support-link";
-import { converterLinks, siteConfig } from "@/lib/site";
+import { converterLinks, exportLinks, siteConfig } from "@/lib/site";
 
 const footerLinkClassName = "rounded-xs transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 
@@ -54,6 +54,9 @@ export function SiteFooter() {
               <ul className="mt-4 grid gap-2.5 text-muted-foreground">
                 <li><Link href="/editor" className={footerLinkClassName}>Editor</Link></li>
                 <li><Link href="/supported-formats" className={footerLinkClassName}>Formats</Link></li>
+                {exportLinks.map((link) => (
+                  <li key={link.href}><Link href={link.href} className={footerLinkClassName}>{link.label}</Link></li>
+                ))}
                 <li><Link href="/markdown-cheatsheet" className={footerLinkClassName}>Guide</Link></li>
                 <li><Link href="/about" className={footerLinkClassName}>About</Link></li>
                 <li><Link href="/about#contact" className={footerLinkClassName}>Contact</Link></li>

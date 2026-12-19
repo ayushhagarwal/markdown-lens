@@ -92,6 +92,12 @@ export const converterLinks = [
   { href: "/zip-to-markdown", label: "ZIP", description: "Import supported files from a ZIP." },
 ] as const;
 
+/** Pages about turning Markdown into another format; linked from the footer and the home page. */
+export const exportLinks = [
+  { href: "/markdown-to-pdf", label: "Markdown to PDF" },
+  { href: "/markdown-to-word", label: "Markdown to Word" },
+] as const;
+
 /**
  * Last meaningful content change per public path (YYYY-MM-DD). Update the entry
  * when a page's content changes: it feeds the sitemap `lastmod`, each page's
@@ -99,19 +105,19 @@ export const converterLinks = [
  * `lastmod` changed.
  */
 const pageModified: Record<string, string> = {
-  "": "2026-12-04",
+  "": "2026-12-19",
   "/pdf-to-markdown": "2026-11-30",
   "/word-to-markdown": "2026-11-30",
   "/supported-formats": "2026-11-30",
   "/markdown-cheatsheet": "2026-11-12",
-  "/pptx-to-markdown": "2026-11-12",
+  "/pptx-to-markdown": "2026-12-19",
   "/excel-to-markdown": "2026-11-12",
   "/html-to-markdown": "2026-11-12",
   "/csv-to-markdown": "2026-11-12",
   "/json-to-markdown": "2026-11-12",
   "/xml-to-markdown": "2026-11-12",
   "/epub-to-markdown": "2026-11-12",
-  "/image-to-markdown": "2026-11-12",
+  "/image-to-markdown": "2026-12-19",
   "/zip-to-markdown": "2026-11-12",
   "/markdown-to-word": "2026-11-30",
   "/markdown-to-pdf": "2026-11-30",

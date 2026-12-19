@@ -19,7 +19,7 @@ import { GithubStarLink } from "@/components/github-star-link";
 import { LandingImportSurface } from "@/components/landing-import-surface";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
-import { siteConfig } from "@/lib/site";
+import { exportLinks, siteConfig } from "@/lib/site";
 
 export function Homepage() {
   return (
@@ -100,6 +100,11 @@ export function Homepage() {
                   <p className="mt-8 flex flex-wrap gap-2" aria-hidden>
                     {[".md", ".html", "PDF", "Markdown + assets", "Share link"].map((label) => (
                       <span key={label} className="rounded-lg border border-border bg-surface px-3 py-1.5 font-mono text-xs">{label}</span>
+                    ))}
+                  </p>
+                  <p className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                    {exportLinks.map((link) => (
+                      <Link key={link.href} href={link.href} className="link-underline">{link.label}</Link>
                     ))}
                   </p>
                   <p className="mt-4 flex items-center gap-2 text-xs text-muted-foreground"><WifiOff className="h-3.5 w-3.5 text-accent" aria-hidden />Works offline as an installable app.</p>

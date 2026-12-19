@@ -273,7 +273,29 @@
         "pos_28d_after_first_fix": 8.3
       },
       "commit": "e37c032",
-      "notes": "Second snippet fix. First fix (2026-11-10) raised impressions 412\u21921253 and position 10.6\u21928.3 per 28 days, but CTR stayed 1.4% (1.7% before). 'ppt to md' (298 impr) is the main query; title now leads with it while stating the input is .pptx (old .ppt must be saved as .pptx first, as the page already says). Old title: 'PPTX to Markdown (MD) Converter \u2013 Free & Private'."
+      "notes": "Second snippet fix. First fix (2026-11-10) raised impressions 412→1253 and position 10.6→8.3 per 28 days, but CTR stayed 1.4% (1.7% before). 'ppt to md' (298 impr) is the main query; title now leads with it while stating the input is .pptx (old .ppt must be saved as .pptx first, as the page already says). Old title: 'PPTX to Markdown (MD) Converter – Free & Private'."
+    },
+    {
+      "date": "2026-12-19",
+      "action": "strengthen-page",
+      "slug": "pptx-to-markdown",
+      "url": "https://markdownlens.ayushdev.com/pptx-to-markdown",
+      "target_queries": [
+        "ppt to md",
+        "pptx to markdown",
+        "pptx to md",
+        "ppt to markdown",
+        "powerpoint to markdown",
+        "convert pptx to markdown",
+        "pptx2md"
+      ],
+      "baseline": {
+        "window": "90 days to 2026-12-17",
+        "impressions": 3446,
+        "position": 8.7,
+        "ctr": 0.013
+      },
+      "notes": "Body rewrite; title and description left alone because the 2026-12-08 snippet fix is still being measured. The page wrongly said tables and charts were not converted (the converter has done both since 2026-12-13). New sample is checked against the real converter by lib/pptx-page-sample.test.ts. Added PPT vs PPTX, images/tables/charts, batch, and a comparison with pptx2md, MarkItDown and Pandoc. Also linked /markdown-to-pdf and /markdown-to-word from the home page and every footer (/markdown-to-pdf and /pdf-to-markdown were unknown to Google). Re-check around 2027-01-16."
     }
   ]
 }
