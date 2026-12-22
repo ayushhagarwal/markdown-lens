@@ -150,8 +150,8 @@ export const formatPages = {
     extensions: "XLSX",
     summary: "Open an Excel .xlsx workbook and every visible worksheet becomes a GitHub-flavored Markdown table under its own heading, converted entirely in your browser.",
     description: "The converter reads the XLSX package directly, keeps worksheet order, resolves shared text values, leaves blank cells blank, and excludes hidden sheets by default.",
-    preserves: ["Visible worksheet names and order", "Rows, columns, blank cells, and cached values", "One Markdown section per worksheet", "Wide tables with horizontal preview scrolling"],
-    limitations: ["Formatting, macros, charts, and pivot-table behavior are not reproduced.", "Formula output uses the value cached in the workbook.", "Merged cells are not represented, because Markdown tables cannot merge cells.", "Legacy .xls files require export to .xlsx."],
+    preserves: ["Visible worksheet names and order", "Rows, columns, blank cells, and cached values", "Dates (as YYYY-MM-DD), times, percentages, and TRUE/FALSE", "One Markdown section per worksheet", "Wide tables with horizontal preview scrolling"],
+    limitations: ["Colors, fonts, currency symbols, macros, charts, and pivot-table behavior are not reproduced.", "Formula output uses the value cached in the workbook.", "Merged cells are not represented, because Markdown tables cannot merge cells.", "Legacy .xls files require export to .xlsx."],
     steps: ["Choose a modern .xlsx workbook.", "Markdown Lens converts each visible sheet locally.", "Review wide tables and export the resulting document."],
     sample: {
       heading: "Example: an Excel sheet converted to a Markdown table",
@@ -386,7 +386,7 @@ export const formatPages = {
     extensions: "EPUB",
     summary: "Open an unprotected .epub book and get one Markdown document: the book title as the top heading, then every chapter in reading order, separated by horizontal rules.",
     description: "Markdown Lens follows the EPUB package spine, uses the book title when available, and keeps chapter boundaries visible.",
-    preserves: ["Book title and spine chapter order", "Chapter headings, paragraphs, lists, and links", "Basic tables, emphasis, and code", "Clear separators between source chapters"],
+    preserves: ["Book title and spine chapter order", "Chapter headings, paragraphs, lists, and links", "Basic tables, emphasis, and code", "PNG, JPEG, GIF, WebP, AVIF, and BMP images as local assets", "Clear separators between source chapters"],
     limitations: ["DRM-protected books cannot be opened.", "Fixed-layout EPUB presentation is flattened.", "Fonts, reading-system styling, and interactive widgets are omitted."],
     steps: ["Choose an unprotected .epub file.", "Chapters are converted in package reading order.", "Review the combined Markdown and export it."],
     sections: [

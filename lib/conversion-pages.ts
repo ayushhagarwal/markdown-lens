@@ -238,6 +238,11 @@ export const wordPageConfig = {
       description:
         "Embedded Word images are extracted into the local document workspace so they can be previewed and exported with the Markdown bundle.",
     },
+    {
+      title: "Equations as LaTeX",
+      description:
+        "Equations made with Word's equation editor become LaTeX math, inline or as display blocks, and render in the preview. Check complex ones against the original.",
+    },
   ],
   limitsHeading: "Know the Word limitations",
   limitsIntro:

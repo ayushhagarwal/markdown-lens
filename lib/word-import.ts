@@ -2,12 +2,13 @@ import {
   convertWordHtmlToMarkdown,
   NoExtractableWordTextError,
 } from "@/lib/word-to-markdown";
-import { zipSync } from "fflate";
+import { strFromU8, strToU8, zipSync } from "fflate";
 import { extractBoundedZip } from "@/lib/converters/bounded-zip";
 import {
   DEFAULT_CONVERSION_LIMITS,
   type ConversionLimits,
 } from "@/lib/converters/types";
+import { EquationPlaceholders } from "@/lib/converters/omml";
 import { ConverterError } from "@/lib/converters/error";
 import { isSafeImageAssetMimeType, normalizeMimeType } from "@/lib/asset-mime";
 
@@ -29,6 +30,9 @@ class WordImportError extends Error {
 
 type MammothModule = typeof import("mammoth");
 type TurndownModule = typeof import("turndown");
+
+/** Parts whose text ends up in the Markdown. */
+const WORD_TEXT_PART = /^word\/(?:document|footnotes|endnotes|comments)\d*\.xml$/;
 
 const WORD_STYLE_MAP = [
   "p[style-name='Title'] => h1:fresh",
@@ -92,6 +96,12 @@ export async function importWordAsMarkdown(
           entry.name.startsWith("_rels/") ||
           entry.name.startsWith("word/")),
     );
+    const equations = new EquationPlaceholders(placeholderId());
+    for (const path of Object.keys(entries).filter((name) => WORD_TEXT_PART.test(name))) {
+      const xml = strFromU8(entries[path]);
+      const replaced = equations.replaceIn(xml);
+      if (replaced !== xml) entries[path] = strToU8(replaced);
+    }
     const packageBytes = zipSync(entries, { level: 0 });
     const arrayBuffer = packageBytes.slice().buffer;
     let imageCount = 0;
@@ -164,12 +174,15 @@ export async function importWordAsMarkdown(
         "This Word document expands to too much HTML to convert safely.",
       );
     }
-    const markdown = convertWordHtmlToMarkdown({
+    const converted = convertWordHtmlToMarkdown({
       html: result.value,
       title,
       dependencies: { TurndownService, gfm },
       imageCount,
+      escapeDollars: equations.equations.length > 0,
     });
+    const markdown = equations.equations.length ? `${equations.restoreIn(converted)}\n` : converted;
+    const equationCount = equations.equations.length - equations.failed;
     if (markdown.length > limits.maxGeneratedMarkdownChars) {
       throw new WordImportError(
         "resource-limit",
@@ -184,7 +197,14 @@ export async function importWordAsMarkdown(
       title,
       imageCount,
       assets,
+      equationCount,
       warnings: [
+        ...(equationCount
+          ? [`${equationCount} equation${equationCount === 1 ? " was" : "s were"} converted to LaTeX. Check ${equationCount === 1 ? "it" : "them"} against the original.`]
+          : []),
+        ...(equations.failed
+          ? [`${equations.failed} equation${equations.failed === 1 ? "" : "s"} could not be converted and ${equations.failed === 1 ? "is" : "are"} marked in the text.`]
+          : []),
         ...result.messages.map((message) => message.message),
         ...(omittedImageCount
           ? [`${omittedImageCount} embedded image(s) used an unsupported type (such as SVG) and were omitted.`]
@@ -225,6 +245,12 @@ function extensionForImageType(contentType: string) {
   if (contentType === "image/avif") return "avif";
   if (contentType === "image/bmp") return "bmp";
   return "jpg";
+}
+
+/** Random letters, so document text cannot collide with an equation placeholder. */
+function placeholderId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+  return `MDLEQ${Array.from(bytes, (byte) => String.fromCharCode(65 + (byte % 26))).join("")}`;
 }
 
 function resolveDefaultModule<TDefault, TNamespace>(defaultExport: TDefault, namespace: TNamespace) {

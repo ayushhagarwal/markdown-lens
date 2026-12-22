@@ -2,6 +2,7 @@ import { File as NodeFile } from "node:buffer";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, test } from "vitest";
 import {
+  epubConverter,
   parseCellReference,
   presentationConverter,
   spreadsheetConverter,
@@ -47,6 +48,63 @@ describe("Office converters", () => {
     expect(result.markdown).toContain("| Workspace | Ready |");
     expect(result.markdown).not.toContain("Hidden");
     expect(result.warnings).toContain("Hidden worksheets were excluded.");
+  });
+
+  test("shows spreadsheet dates, percentages and booleans as Excel does", async () => {
+    const bytes = zipSync({
+      "xl/workbook.xml": strToU8(`<workbook><workbookPr/><sheets><sheet name="Log" r:id="rId1"/></sheets></workbook>`),
+      "xl/_rels/workbook.xml.rels": strToU8(`<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`),
+      "xl/styles.xml": strToU8(`<styleSheet><numFmts><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd hh:mm"/></numFmts>
+        <cellStyleXfs><xf numFmtId="9"/></cellStyleXfs>
+        <cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="9"/><xf numFmtId="164"/></cellXfs></styleSheet>`),
+      "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData><row r="1">
+        <c r="A1"><v>46000</v></c><c r="B1" s="1"><v>46000</v></c><c r="C1" s="2"><v>0.125</v></c>
+        <c r="D1" s="3"><v>46000.5</v></c><c r="E1" t="b"><v>1</v></c><c r="F1" t="b"><v>0</v></c>
+        <c r="G1" t="str" s="1"><f>A1</f><v>46000</v></c><c r="H1" t="e"><v>#N/A</v></c><c r="I1" s="1"/>
+      </row></sheetData></worksheet>`),
+    });
+    const file = new NodeFile([bytes], "log.xlsx") as unknown as File;
+    const { markdown } = await spreadsheetConverter.convert(file, {}, context);
+    expect(markdown).toContain("| 46000 | 2025-12-09 | 12.5% | 2025-12-09 12:00 | TRUE | FALSE | 46000 | \\#N/A |  |");
+  });
+
+  test("reads spreadsheet text without its formatting attributes or phonetic guides", async () => {
+    const bytes = zipSync({
+      "xl/workbook.xml": strToU8(`<workbook><sheets><sheet name="S" r:id="rId1"/></sheets></workbook>`),
+      "xl/_rels/workbook.xml.rels": strToU8(`<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`),
+      "xl/sharedStrings.xml": strToU8(`<sst><si><t xml:space="preserve">Hello </t></si>
+        <si><r><rPr><sz val="11"/><rFont val="Calibri"/></rPr><t>Rich</t></r><r><t xml:space="preserve"> text</t></r></si>
+        <si><t>東京</t><rPh sb="0" eb="2"><t>トウキョウ</t></rPh></si></sst>`),
+      "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c>
+        <c r="C1" t="s"><v>2</v></c><c r="D1" t="inlineStr"><is><t xml:space="preserve">In line</t></is></c></row></sheetData></worksheet>`),
+    });
+    const { markdown } = await spreadsheetConverter.convert(new NodeFile([bytes], "s.xlsx") as unknown as File, {}, context);
+    expect(markdown).toContain("| Hello | Rich text | 東京 | In line |");
+  });
+
+  test("keeps EPUB images as assets and reports the ones it leaves out", async () => {
+    const bytes = zipSync({
+      "META-INF/container.xml": strToU8(`<container><rootfiles><rootfile full-path="OEBPS/book.opf"/></rootfiles></container>`),
+      "OEBPS/book.opf": strToU8(`<package><metadata><dc:title id="t1">Atlas</dc:title></metadata><manifest>
+        <item id="cover" href="cover.xhtml"/><item id="a" href="text/a.xhtml"/></manifest>
+        <spine><itemref idref="cover"/><itemref idref="a"/></spine></package>`),
+      "OEBPS/cover.xhtml": strToU8(`<html><body><svg viewBox="0 0 1 1"><image width="1" xlink:href="images/cover.jpg"/></svg></body></html>`),
+      "OEBPS/text/a.xhtml": strToU8(`<html><body><h2>One</h2><p><img src="../images/my%20map.png" alt="A [map]"/></p>
+        <p>Again <img src="../images/my%20map.png"/></p><p><img src="../images/icon.svg"/><img src="gone.png"/></p>
+        <p><img src="https://example.com/a.png" alt="web"/></p></body></html>`),
+      "OEBPS/images/cover.jpg": strToU8("cover"),
+      "OEBPS/images/my map.png": strToU8("map"),
+      "OEBPS/images/icon.svg": strToU8("<svg/>"),
+    });
+    const result = await epubConverter.convert(new NodeFile([bytes], "atlas.epub") as unknown as File, {}, context);
+    expect(result.title).toBe("Atlas");
+    expect(result.markdown).toContain("![Image](assets/cover.jpg)");
+    expect(result.markdown).toContain("![A \\[map\\]](assets/my-map.png)");
+    expect(result.markdown).toContain("Again ![Image](assets/my-map.png)");
+    expect(result.markdown).toContain("![web](https://example.com/a.png)");
+    expect(result.markdown).not.toMatch(/svg|gone/);
+    expect(result.assets.map((asset) => [asset.name, asset.mimeType])).toEqual([["cover.jpg", "image/jpeg"], ["my-map.png", "image/png"]]);
+    expect(result.warnings).toEqual([expect.stringContaining("2 images were left out")]);
   });
 
   test("embeds presentation media under a safe basename", async () => {
