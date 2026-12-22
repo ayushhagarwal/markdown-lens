@@ -3,12 +3,14 @@
 import { memo, useCallback, useMemo, useRef } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { markdown as markdownLanguage } from "@codemirror/lang-markdown";
-import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { isolateHistory } from "@codemirror/commands";
+import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { getSearchQuery, openSearchPanel } from "@codemirror/search";
 import { Prec, type Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { clipboardImageFiles } from "@/lib/clipboard-images";
+import { clipboardHtmlToMarkdown, fitPastedMarkdown, formattedClipboardHtml } from "@/lib/smart-paste";
 
 const MAX_COUNTED_MATCHES = 10_000;
 const BASIC_SETUP = {
@@ -101,12 +103,65 @@ function describeSearchMatches(view: EditorView) {
   return current ? `${current.toLocaleString()} of ${totalLabel} matches` : `${totalLabel} matches`;
 }
 
+/** Puts the plain text back in place of the converted Markdown; false when the text has changed. */
+export type RevertPaste = () => boolean;
+
+function isInCode(view: EditorView, position: number) {
+  for (let node: ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]> | null = syntaxTree(view.state).resolveInner(position, -1); node; node = node.parent) {
+    if (/^(?:FencedCode|CodeBlock|InlineCode)$/.test(node.name)) return true;
+  }
+  return false;
+}
+
+/**
+ * Pastes formatted clipboard content as Markdown. The plain text goes in at once and is
+ * replaced when the conversion is ready, so typing is never blocked, a failed conversion
+ * loses nothing, and one undo returns to the plain text. Returns false to leave the paste
+ * to the caller.
+ */
+function pasteFormatted(view: EditorView, data: DataTransfer | null, onConverted: (revert: RevertPaste) => void) {
+  const { state } = view;
+  const html = formattedClipboardHtml(data);
+  if (!html || !data || state.readOnly || state.selection.ranges.length > 1 || isInCode(view, state.selection.main.from)) return false;
+  const { from, to } = state.selection.main;
+  const plain = data.getData("text/plain").replace(/\r\n?/g, "\n");
+  const document = state.doc;
+  const swap = (current: string, next: string) => {
+    if (!view.dom.isConnected || view.state.sliceDoc(from, from + current.length) !== current) return false;
+    const end = from + current.length;
+    view.dispatch({
+      changes: { from, to: end, insert: next },
+      ...(view.state.selection.main.head === end ? { selection: { anchor: from + next.length }, scrollIntoView: true } : {}),
+      annotations: isolateHistory.of("full"),
+    });
+    return true;
+  };
+
+  view.dispatch({
+    changes: { from, to, insert: plain },
+    selection: { anchor: from + plain.length },
+    scrollIntoView: true,
+    userEvent: "input.paste",
+    annotations: isolateHistory.of("full"),
+  });
+  void clipboardHtmlToMarkdown(html)
+    .then((markdown) => {
+      if (!markdown || markdown === plain.trim()) return;
+      const text = fitPastedMarkdown(markdown, document.sliceString(0, from), document.sliceString(to));
+      if (swap(plain, text)) onConverted(() => swap(text, plain));
+    })
+    .catch(() => undefined); // The plain text is already in place.
+  return true;
+}
+
 export type MarkdownEditorActions = {
   focus: () => void;
   openSearch: () => void;
   revealLine: (line: number) => void;
   moveCursorToLine: (line: number) => void;
   insertText: (text: string) => void;
+  /** Pastes formatted content as Markdown; false when the clipboard has none. */
+  pasteFormatted: (data: DataTransfer) => boolean;
   scrollElement: () => HTMLElement;
   /** The live CodeMirror view, for extensions' own commands (lint panel, etc.). */
   view: () => EditorView;
@@ -126,6 +181,7 @@ export const MarkdownEditor = memo(function MarkdownEditor({
   onChange,
   onCursorChange,
   onPasteImages,
+  onPasteConverted,
   onReady,
 }: {
   value: string;
@@ -137,10 +193,14 @@ export const MarkdownEditor = memo(function MarkdownEditor({
   onChange: (value: string) => void;
   onCursorChange: (position: { line: number; column: number }) => void;
   onPasteImages: (files: File[]) => Promise<string[]>;
+  /** Called after formatted content was pasted as Markdown. */
+  onPasteConverted: (revert: RevertPaste) => void;
   onReady: (actions: MarkdownEditorActions) => void;
 }) {
   const onPasteImagesRef = useRef(onPasteImages);
   onPasteImagesRef.current = onPasteImages;
+  const onPasteConvertedRef = useRef(onPasteConverted);
+  onPasteConvertedRef.current = onPasteConverted;
   const handleUpdate = useCallback(
     (update: ViewUpdate) => {
       // onCursorChange must not re-render the workspace (see CursorStatus); it runs on every move.
@@ -163,6 +223,11 @@ export const MarkdownEditor = memo(function MarkdownEditor({
       ...(extraExtensions ?? []),
       EditorView.domEventHandlers({
         paste(event, view) {
+          // Office apps add a picture of the selection, so formatted text comes before files.
+          if (pasteFormatted(view, event.clipboardData, (revert) => onPasteConvertedRef.current(revert))) {
+            event.preventDefault();
+            return true;
+          }
           const files = clipboardImageFiles(event.clipboardData);
           if (!files.length) return false;
           event.preventDefault();
@@ -261,6 +326,11 @@ export const MarkdownEditor = memo(function MarkdownEditor({
               selection: { anchor: range.from + text.length },
             });
             view.focus();
+          },
+          pasteFormatted(data) {
+            const handled = pasteFormatted(view, data, (revert) => onPasteConvertedRef.current(revert));
+            if (handled) view.focus();
+            return handled;
           },
           scrollElement: () => view.scrollDOM,
           view: () => view,

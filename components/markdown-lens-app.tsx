@@ -115,7 +115,7 @@ import {
   type DocumentRecord,
   type DocumentVersion,
 } from "@/lib/workspace/types";
-import type { MarkdownEditorActions } from "@/components/workspace/markdown-editor";
+import type { MarkdownEditorActions, RevertPaste } from "@/components/workspace/markdown-editor";
 import { parseWorkspaceBackupFile } from "@/lib/workspace/backup-validation";
 import {
   downloadBlob,
@@ -207,6 +207,8 @@ type ToastNotice = {
   tone?: ToastTone;
   actionLabel?: string;
   actionHref?: string;
+  /** Runs when the action is pressed; the toast closes first. */
+  onAction?: () => void;
   /** Auto-dismiss delay in milliseconds (default 6000). */
   duration?: number;
 };
@@ -368,6 +370,16 @@ export function MarkdownLensApp() {
   const [scrollSurfaceVersion, setScrollSurfaceVersion] = useState(0);
   const pasteImagesRef = useRef<(files: File[]) => Promise<string[]>>(async () => []);
   const handlePasteImages = useCallback((files: File[]) => pasteImagesRef.current(files), []);
+  const handlePasteConverted = useCallback((revert: RevertPaste) => {
+    setNotice({
+      message: "Pasted as Markdown.",
+      tone: "success",
+      actionLabel: "Use plain text",
+      onAction: () => {
+        if (!revert()) setNotice({ message: "The pasted text has changed. Use Undo to go back.", tone: "info" });
+      },
+    });
+  }, []);
   const persistActiveDraftRef = useRef<(() => Promise<DocumentRecord | null | undefined>) | null>(null);
   /** A copy just made to keep this tab's edits after a cross-tab conflict; the editor already shows its text. */
   const conflictCopyIdRef = useRef<string | null>(null);
@@ -1506,6 +1518,10 @@ export function MarkdownLensApp() {
     if (event.defaultPrevented) return;
     const target = event.target;
     if (!(target instanceof Element) || target.closest("input, textarea, select, [contenteditable='true']")) return;
+    if (editorActions.current?.pasteFormatted(event.clipboardData)) {
+      event.preventDefault();
+      return;
+    }
     const files = clipboardImageFiles(event.clipboardData);
     const text = event.clipboardData.getData("text/plain");
     if (!files.length && !text) return;
@@ -1945,7 +1961,7 @@ export function MarkdownLensApp() {
             style={{ gridTemplateColumns: `${splitRatio}fr 7px ${100 - splitRatio}fr` }}
           >
             <WorkspacePanel label="Markdown" icon={FileText} detail="Local source">
-              <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onReady={registerEditor} />
+              <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onPasteConverted={handlePasteConverted} onReady={registerEditor} />
             </WorkspacePanel>
             <button
               type="button"
@@ -2000,7 +2016,7 @@ export function MarkdownLensApp() {
           >
             {mobilePane === "editor" ? (
               <WorkspacePanel label="Markdown" icon={FileText} detail="Local source">
-                <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onReady={registerEditor} />
+                <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onPasteConverted={handlePasteConverted} onReady={registerEditor} />
               </WorkspacePanel>
             ) : (
               <WorkspacePanel label="Preview" icon={Eye} detail="GitHub-style output">
@@ -2211,6 +2227,7 @@ export function MarkdownLensApp() {
           duration={notice.duration}
           actionLabel={notice.actionLabel}
           actionHref={notice.actionHref}
+          onAction={notice.onAction ? () => { closeNotice(); notice.onAction?.(); } : undefined}
           onResolve={notice.tone === "star" ? markStarPromptResolved : undefined}
           onClose={closeNotice}
         />

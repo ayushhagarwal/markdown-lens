@@ -219,7 +219,7 @@ export const formatPages = {
         list: [
           "Save the page as an .html file (in most browsers: File → Save Page As → Web Page, HTML Only).",
           "Drop the file on this page or choose “Open or convert HTML”.",
-          "Review the Markdown. Navigation menus and footers come through as text, so delete what you do not need.",
+          "Review the Markdown. Menus, banners, and footers are left out when the page marks them up; otherwise delete what you do not need.",
           "Copy the Markdown or download it as a .md file.",
         ],
       },

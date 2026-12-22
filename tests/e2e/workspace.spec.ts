@@ -920,3 +920,38 @@ test("PDF and HTML exports use the preview on screen after an import", async ({ 
   expect(printed.fonts).toContain("KaTeX_Math");
   expect(printed.tableOverflow).toBeLessThanOrEqual(1);
 });
+
+test("pastes formatted content as Markdown, with a way back to plain text", async ({ page }) => {
+  await page.goto("/editor");
+  await page.getByRole("button", { name: "New document" }).first().click();
+  const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
+  await expect(editor).not.toContainText("Welcome to Markdown Lens");
+  await editor.click();
+  const paste = (flavours: Record<string, string>) =>
+    editor.evaluate((element, data) => {
+      const clipboardData = new DataTransfer();
+      for (const [type, value] of Object.entries(data)) clipboardData.setData(type, value);
+      element.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, flavours);
+  const lines = async () => (await editor.locator(".cm-line").allTextContents()).join("\n").trim();
+  const table = {
+    "text/html": "<table><tr><td>Name</td><td>Total</td></tr><tr><td>Ana</td><td>3</td></tr></table>",
+    "text/plain": "Name\tTotal\nAna\t3",
+  };
+
+  await paste(table);
+  await expect.poll(lines).toBe("| Name | Total |\n| --- | --- |\n| Ana | 3 |");
+  await page.getByRole("button", { name: "Use plain text" }).click();
+  await expect.poll(lines).toBe("Name\tTotal\nAna\t3");
+
+  await editor.fill("");
+  await paste(table);
+  await expect.poll(lines).toContain("| --- | --- |");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(lines).toBe("Name\tTotal\nAna\t3");
+
+  await editor.fill("```\n\n```");
+  await editor.locator(".cm-line").nth(1).click();
+  await paste({ "text/html": "<h2>Title</h2>", "text/plain": "Title" });
+  await expect.poll(lines).toBe("```\nTitle\n```");
+});

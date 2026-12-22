@@ -1,4 +1,5 @@
 import type { LocalConverter } from "@/lib/converters/types";
+import { mainPageContent } from "@/lib/converters/page-content";
 import { readTextFile } from "@/lib/converters/decode-text";
 import { ConverterError } from "@/lib/converters/error";
 import {
@@ -16,9 +17,11 @@ import {
 export type HtmlToMarkdownOptions = {
   /** Writes the Markdown for an image, given its `src` and alt text. */
   image?: (source: string, altText: string) => string;
+  /** Tight list markers, escaped table pipes and TeX kept from `data-tex`, for pasted content. */
+  compact?: boolean;
 };
 
-export async function htmlToMarkdown(html: string, { image }: HtmlToMarkdownOptions = {}) {
+export async function htmlToMarkdown(html: string | HTMLElement, { image, compact }: HtmlToMarkdownOptions = {}) {
   const [{ default: TurndownService }, { gfm }] = await Promise.all([
     import("turndown"),
     import("turndown-plugin-gfm"),
@@ -41,10 +44,43 @@ export async function htmlToMarkdown(html: string, { image }: HtmlToMarkdownOpti
       },
     });
   }
+  if (compact) addCompactRules(service);
   return service
     .turndown(html)
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+function addCompactRules(service: import("turndown")) {
+  service.addRule("compactListItem", {
+    filter: "li",
+    replacement(content, node) {
+      const list = node.parentNode as HTMLElement | null;
+      const items = [...(list?.children ?? [])].filter((item) => item.nodeName === "LI");
+      const start = Number(list?.getAttribute("start") || 1);
+      const marker = list?.nodeName === "OL" ? `${start + items.indexOf(node as HTMLElement)}. ` : "- ";
+      const text = content.trim();
+      return `${marker}${text.replace(/\n(?=[^\n])/g, `\n${" ".repeat(marker.length)}`)}${node.nextSibling ? "\n" : ""}`;
+    },
+  });
+  service.addRule("escapedTableCell", {
+    filter: ["th", "td"],
+    replacement(content, node) {
+      const isFirst = !node.previousSibling;
+      return `${isFirst ? "| " : " "}${content.replace(/\s+/g, " ").trim().replace(/\|/g, "\\|")} |`;
+    },
+  });
+  service.addRule("doubleTildeStrikethrough", {
+    filter: (node) => ["DEL", "S", "STRIKE"].includes(node.nodeName),
+    replacement: (content) => (content.trim() ? `~~${content}~~` : content),
+  });
+  service.addRule("texSource", {
+    filter: (node) => node.hasAttribute("data-tex"),
+    replacement(_content, node) {
+      const tex = (node as HTMLElement).getAttribute("data-tex") ?? "";
+      return node.nodeName === "DIV" ? `\n\n$$\n${tex}\n$$\n\n` : `$${tex.replace(/\s+/g, " ")}$`;
+    },
+  });
 }
 
 const markdownConverter: LocalConverter = {
@@ -86,7 +122,8 @@ export const htmlConverter: LocalConverter = {
     assertTextFileSize(file, context.limits.maxGeneratedHtmlChars, "HTML");
     context.onProgress({ stage: "converting", message: `Converting “${file.name}” from HTML…` });
     const { text: html, warning } = await readTextFile(file, "html");
-    const markdown = await htmlToMarkdown(html);
+    const content = mainPageContent(html);
+    const markdown = await htmlToMarkdown(content.html);
     assertNonEmpty(markdown, "HTML");
     const parsedTitle = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/<[^>]+>/g, "").trim();
     const title = parsedTitle || titleFromFile(file);
@@ -99,7 +136,10 @@ export const htmlConverter: LocalConverter = {
       detectedFormat: "html",
       title,
       markdown: output,
-      warnings: warning ? [warning] : [],
+      warnings: [
+        ...(warning ? [warning] : []),
+        ...(content.removed ? ["Menus, banners and footers around the main content were left out."] : []),
+      ],
       statistics: { characters: markdown.length },
     });
   },

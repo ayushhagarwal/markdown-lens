@@ -9,6 +9,11 @@ All notable Markdown Lens changes are documented here.
 - Batch convert to ZIP: convert many files or a whole folder at once and download the Markdown as one ZIP that keeps the folder structure. Each document's images go in its own `assets/` folder, image links can be standard Markdown or Obsidian embeds, front matter (title, source file, date) is optional, and `conversion-report.md` lists warnings and files that were not converted. OCR for scans is a single opt-in for the whole batch. The results can also be added to Documents.
 - Export all as Markdown: every document in the workspace as a `.md` file, with its images, in one ZIP. In the Export menu, the command palette and the tools list.
 - Word equations are converted to LaTeX, as `$` inline math or `$$` blocks. They used to disappear from the result.
+- Smart paste: formatted text pasted from web pages, Google Docs, Word, Excel or Sheets arrives as Markdown, with headings, lists, tables, links and code kept. "Use plain text" or Undo goes back, `⌘/Ctrl ⇧ V` pastes plain text, and pasting inside a code block never converts.
+
+### Changed
+
+- Saved web pages are converted without their menus, banners and footers when the page marks its main content. The conversion report says so.
 
 ### Fixed
 

@@ -50,6 +50,7 @@ Markdown Lens exists to provide a simple, polished, browser-first Markdown viewe
 - Installable offline-capable PWA with safe update handling
 - Open Markdown files and folders from disk and save back in place (Chrome, Edge and other browsers with the File System Access API; others fall back to downloads)
 - Markdown lint with inline diagnostics and quick fixes, plus one-click "Format document" (aligned tables, consistent lists, tidy spacing)
+- Paste formatted text from web pages, Google Docs, Word or Excel as Markdown, with one click back to plain text
 - Visual table editor with paste from Excel, Google Sheets or Numbers
 - `/` slash menu for headings, lists, tables, code, Mermaid, math, callouts, footnotes and a table of contents
 - Side-by-side and unified diff between local versions, documents or pasted text, with patch copy
@@ -79,6 +80,7 @@ Markdown Lens supports the same shortcuts on macOS (`Cmd`) and Windows/Linux
 | Open Markdown issues panel | `Cmd/Ctrl + Shift + M` |
 | Next Markdown issue | `F8` |
 | Insert block | `/` at the start of a line |
+| Paste without converting to Markdown | `Cmd/Ctrl + Shift + V` |
 
 ## Local-Only Privacy
 
