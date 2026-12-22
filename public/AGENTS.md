@@ -30,6 +30,6 @@ Legacy .doc, .ppt and .xls files must be saved as .docx, .pptx or .xlsx first. S
 ## Working on the code
 
 - Repository: https://github.com/ayushhagarwal/markdown-lens (Next.js, TypeScript).
-- Requires Node.js 22.22.2 or later. Install with `npm install`.
+- Requires Node.js 26.15.0 or later. Install with `npm install`.
 - Checks: `npm run lint`, `npm run typecheck`, `npm test` (Vitest), `npm run build`, `npm run test:e2e` (Playwright).
 - Read CONTRIBUTING.md before opening a pull request, and report vulnerabilities through SECURITY.md rather than a public issue.

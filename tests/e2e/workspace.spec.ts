@@ -649,9 +649,18 @@ test("find and replace reports match position and honors search options", async 
   await expect(page.getByText("1 of 1 matches", { exact: true })).toBeVisible();
 
   await page.getByRole("textbox", { name: "Replace" }).pressSequentially("gamma");
+  // CodeMirror clears an announcement after 200 ms, so record them from before the click.
+  const announcements = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) for (const node of record.addedNodes) seen.push(node.textContent ?? "");
+    });
+    for (const region of document.querySelectorAll(".cm-announced")) observer.observe(region, { childList: true });
+    return seen;
+  });
   await page.getByRole("button", { name: "replace all", exact: true }).click();
   await expect(editor).toContainText("Alpha gamma alphabet");
-  await expect(page.getByText("replaced 1 matches.", { exact: true })).toBeVisible();
+  await expect.poll(() => announcements.jsonValue()).toContain("replaced 1 matches.");
 });
 
 test("share links require explicit consent and preserve existing local drafts", async ({ page }) => {
