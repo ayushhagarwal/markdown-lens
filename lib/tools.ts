@@ -29,6 +29,7 @@ export const editorToolIds = [
   "export-html",
   "copy-rich-text",
   "share-link",
+  "prepare-ai",
   "documents",
   "open-folder",
   "backup",
@@ -49,7 +50,7 @@ export type ToolIcon =
   | "pdf" | "word" | "slides" | "sheet" | "html" | "book" | "table" | "braces" | "code" | "image" | "archive"
   | "file-plus" | "grid" | "search" | "list" | "book-open" | "check" | "diff" | "history"
   | "file-down" | "printer" | "globe" | "clipboard" | "link" | "files" | "folder" | "archive-restore"
-  | "batch" | "folder-archive";
+  | "batch" | "folder-archive" | "sparkles";
 
 type ToolBase = { id: string; stage: ToolStageId; name: string; description: string; icon: ToolIcon; keywords?: string };
 
@@ -91,6 +92,7 @@ export const tools: Tool[] = [
   { id: "export-html", stage: "ship", kind: "editor", tool: "export-html", name: "Export HTML", description: "One standalone, styled HTML file.", icon: "globe" },
   { id: "copy-rich-text", stage: "ship", kind: "editor", tool: "copy-rich-text", name: "Copy as rich text", description: "Paste formatted into Docs, Gmail or Notion.", icon: "clipboard" },
   { id: "share-link", stage: "ship", kind: "editor", tool: "share-link", name: "Share link", description: "The document travels inside the link itself.", icon: "link" },
+  { id: "prepare-ai", stage: "ship", kind: "editor", tool: "prepare-ai", name: "Prepare for AI", description: "Clean up, combine and split documents, with a token estimate.", icon: "sparkles", keywords: "llm tokens chatgpt claude gemini prompt context chunk rag" },
 
   { id: "documents", stage: "organise", kind: "editor", tool: "documents", name: "All documents", description: "Every document saved in this browser.", icon: "files", keywords: "recent library" },
   { id: "open-folder", stage: "organise", kind: "editor", tool: "open-folder", name: "Open a folder", description: "Edit .md files on disk and save them in place.", icon: "folder", keywords: "disk local files" },

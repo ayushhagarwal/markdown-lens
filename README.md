@@ -55,6 +55,7 @@ Markdown Lens exists to provide a simple, polished, browser-first Markdown viewe
 - `/` slash menu for headings, lists, tables, code, Mermaid, math, callouts, footnotes and a table of contents
 - Side-by-side and unified diff between local versions, documents or pasted text, with patch copy
 - Export to Word (`.docx`), print-ready PDF with paper size, margins and page numbers, and copy as rich text for Docs, Gmail, Notion or Word
+- Prepare for AI: clean up, combine and split documents at headings, with an estimated token count
 - Copy raw Markdown
 - Download current content as a `.md` file
 - Print or save the preview as PDF

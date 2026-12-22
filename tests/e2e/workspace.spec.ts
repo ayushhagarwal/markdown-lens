@@ -955,3 +955,35 @@ test("pastes formatted content as Markdown, with a way back to plain text", asyn
   await paste({ "text/html": "<h2>Title</h2>", "text/plain": "Title" });
   await expect.poll(lines).toBe("```\nTitle\n```");
 });
+
+test("prepares a document for AI with clean-up, a token estimate and parts @a11y", async ({ page }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/editor");
+  await page.getByRole("button", { name: "New document" }).first().click();
+  const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
+  await expect(editor).not.toContainText("Welcome to Markdown Lens");
+  const section = (name: string) => `## ${name}\n\n${"Plain words for the reader. ".repeat(260)}`;
+  await editor.fill(`<!-- Page 1 -->\n\n# Field guide\n\n![Sales chart](assets/a.png)\n\n${section("One")}\n\n${section("Two")}`);
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("menuitem", { name: /Prepare for AI/ }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Prepare for AI" });
+  await expect(dialog.getByRole("status")).toContainText(/About [\d,]+ tokens/);
+  await dialog.getByRole("button", { name: "Copy text" }).click();
+  await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
+  const whole = await page.evaluate(() => navigator.clipboard.readText());
+  expect(whole).toContain("# Field guide\n\n[Image: Sales chart]\n\n## One");
+  expect(whole).not.toContain("Page 1");
+
+  await dialog.getByLabel("Split into parts").selectOption({ label: "Up to about 2,000 tokens each" });
+  await expect(dialog.getByRole("status")).toContainText("in 2 parts");
+  const accessibility = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+  expect(accessibility.violations).toEqual([]);
+  await dialog.getByRole("button", { name: "Copy part 2" }).click();
+  await expect(dialog.getByRole("button", { name: "Copied part 2" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^\[Part 2 of 2: .*\]\n\n## Two/);
+
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download parts (.zip)" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^markdown-for-ai-.*\.zip$/);
+});

@@ -10,6 +10,7 @@ All notable Markdown Lens changes are documented here.
 - Export all as Markdown: every document in the workspace as a `.md` file, with its images, in one ZIP. In the Export menu, the command palette and the tools list.
 - Word equations are converted to LaTeX, as `$` inline math or `$$` blocks. They used to disappear from the result.
 - Smart paste: formatted text pasted from web pages, Google Docs, Word, Excel or Sheets arrives as Markdown, with headings, lists, tables, links and code kept. "Use plain text" or Undo goes back, `⌘/Ctrl ⇧ V` pastes plain text, and pasting inside a code block never converts.
+- Prepare for AI: turn one or more documents into text for an AI assistant. Images, page markers and link addresses can be left out, long documents split at headings into parts that say where they belong, and a token estimate updates as you choose. Nothing is sent anywhere.
 
 ### Changed
 
