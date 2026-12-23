@@ -12,6 +12,8 @@ import {
   type ExportFailure,
   type LinkStyle,
 } from "@/lib/batch-export";
+import { OcrLanguageSelect } from "@/components/workspace/ocr-language-select";
+import { readOcrLanguage, writeOcrLanguage, type OcrLanguage } from "@/lib/ocr-languages";
 import { ConverterError } from "@/lib/converters/error";
 import { extensionOf } from "@/lib/converters/helpers";
 import { convertLocalFile, findConverter } from "@/lib/converters/registry";
@@ -30,7 +32,7 @@ const pickButton = cn(
 type ItemState = "queued" | "running" | "done" | "failed" | "skipped";
 type Item = { path: string; state: ItemState; message?: string };
 type Phase = "choose" | "running" | "done";
-type Settings = { linkStyle: LinkStyle; frontMatter: boolean; ocr: boolean };
+type Settings = { linkStyle: LinkStyle; frontMatter: boolean; ocr: boolean; ocrLanguage: OcrLanguage };
 
 /**
  * Converts many files, or a whole folder, in one go and packs the Markdown into
@@ -55,7 +57,7 @@ export function BatchConvertDialog({
   const [tooMany, setTooMany] = useState(0);
   const [items, setItems] = useState<Item[]>([]);
   const [current, setCurrent] = useState<string>("");
-  const [settings, setSettings] = useState<Settings>({ linkStyle: "markdown", frontMatter: true, ocr: false });
+  const [settings, setSettings] = useState<Settings>(() => ({ linkStyle: "markdown", frontMatter: true, ocr: false, ocrLanguage: readOcrLanguage() }));
   const [zip, setZip] = useState<{ blob: Blob; name: string } | null>(null);
   const [results, setResults] = useState<ConversionResult[]>([]);
   const [added, setAdded] = useState<"no" | "adding" | "yes">("no");
@@ -104,7 +106,7 @@ export function BatchConvertDialog({
         const result = await convertLocalFile(
           file,
           // false, not undefined: a batch must not stop to ask about each scanned PDF.
-          { ocr: settings.ocr },
+          { ocr: settings.ocr, ocrLanguage: settings.ocrLanguage },
           { signal: abort.signal, onProgress: (progress) => update(index, { message: progress.message }) },
         );
         const parts = result.children?.length ? result.children : [result];
@@ -234,6 +236,18 @@ export function BatchConvertDialog({
           <div className="mt-4 space-y-2 rounded-xl border border-border bg-surface p-3.5">
             <Toggle id={`${id}-front-matter`} label="Add front matter (title, source file and date)" checked={settings.frontMatter} onChange={(checked) => setSettings((current) => ({ ...current, frontMatter: checked }))} />
             <Toggle id={`${id}-ocr`} label="Read scanned PDFs and images with OCR (slower)" checked={settings.ocr} onChange={(checked) => setSettings((current) => ({ ...current, ocr: checked }))} />
+            {settings.ocr ? (
+              <div className="pt-1 sm:pl-7">
+                <OcrLanguageSelect
+                  id={`${id}-ocr-language`}
+                  value={settings.ocrLanguage}
+                  onChange={(ocrLanguage) => {
+                    writeOcrLanguage(ocrLanguage);
+                    setSettings((current) => ({ ...current, ocrLanguage }));
+                  }}
+                />
+              </div>
+            ) : null}
           </div>
 
           <p className="mt-4 text-xs leading-5 text-muted-foreground">

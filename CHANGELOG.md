@@ -4,6 +4,10 @@ All notable Markdown Lens changes are documented here.
 
 ## Unreleased
 
+### Added
+
+- OCR in 10 languages: English, Chinese (Simplified), French, German, Hindi, Italian, Japanese, Korean, Portuguese and Spanish, for scanned PDFs, images and batch conversion. Choose the language when you run OCR; it is remembered for next time. Each language downloads from this site the first time it is used, and nothing is uploaded.
+
 ### Changed
 
 - Upgraded to Mermaid 13. Diagrams have a new default look in the light and dark themes, and arrowheads and other line-end marks are now drawn by Mermaid itself. The hand-drawn look (`look: handDrawn`) is no longer part of Mermaid, so those diagrams use the standard look.
@@ -11,6 +15,9 @@ All notable Markdown Lens changes are documented here.
 
 ### Fixed
 
+- Chinese and Japanese PDFs no longer get spaces inside sentences where a line wraps.
+- Dropdowns in dialogs can be reached with Tab in both directions.
+- An OCR download that fails now says so and offers Retry, instead of leaving the import running forever.
 - Sankey diagrams show the flows between their bars, in the light and dark themes.
 
 ## v2.3.0 - 2026-12-23

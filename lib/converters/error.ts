@@ -8,6 +8,7 @@ export type ConverterErrorCode =
   | "archive-limit"
   | "resource-limit"
   | "ocr-required"
+  | "ocr-unavailable"
   | "storage";
 
 export class ConverterError extends Error {

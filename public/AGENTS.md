@@ -25,7 +25,7 @@ There is no upload endpoint and no API. To convert a document, send the user to 
 - ZIP archives of supported files: /zip-to-markdown
 - Every format and its limits: /supported-formats
 
-Legacy .doc, .ppt and .xls files must be saved as .docx, .pptx or .xlsx first. Scanned PDFs need OCR before conversion.
+Legacy .doc, .ppt and .xls files must be saved as .docx, .pptx or .xlsx first. Scanned PDFs can be read with optional local OCR, in English, Chinese (Simplified), French, German, Hindi, Italian, Japanese, Korean, Portuguese, and Spanish.
 
 ## Working on the code
 

@@ -5,6 +5,7 @@ import type { ToastTone } from "@/components/workspace/toast";
 import { ConverterError } from "@/lib/converters/error";
 import { convertLocalFile } from "@/lib/converters/registry";
 import type { ConversionResult, ConverterProgress } from "@/lib/converters/types";
+import { readOcrLanguage } from "@/lib/ocr-languages";
 import { addPendingImports } from "@/lib/pending-import";
 import { addDocumentWithAssets } from "@/lib/workspace/db";
 import { createDocumentRecord, createId, type DocumentRecord } from "@/lib/workspace/types";
@@ -71,13 +72,14 @@ export function useImports({ readyRef, refreshDocuments, openDocument, onConvert
         const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
         // PDFs are read first; the converter asks for OCR only if it finds scanned pages.
         let useOcr: boolean | undefined = isImage
-          ? await askForOcr(`Run English OCR on “${file.name}”? The image stays in this browser and is not uploaded.`)
+          ? await askForOcr(`Read the text in “${file.name}” with OCR? The image stays in this browser and is not uploaded.`)
           : isPdf ? undefined : false;
         if (controller.signal.aborted) throw new ConverterError("cancelled", "Conversion was cancelled.");
         setJobs((current) => current.map((job) => (job.id === id ? { ...job, state: "running" } : job)));
         const convert = () => convertLocalFile(
           file,
-          { ocr: useOcr },
+          // The OCR prompt saves the chosen language before it answers.
+          { ocr: useOcr, ocrLanguage: readOcrLanguage() },
           {
             signal: controller.signal,
             onProgress(progress) {
@@ -92,7 +94,7 @@ export function useImports({ readyRef, refreshDocuments, openDocument, onConvert
           if (!(error instanceof ConverterError && error.code === "ocr-required")) throw error;
           setJobs((current) => current.map((job) => (job.id === id ? { ...job, state: "queued", progress: undefined } : job)));
           useOcr = await askForOcr(
-            `${error.message} Run English OCR on “${file.name}”? The PDF stays in this browser and is not uploaded. OCR takes a few seconds per page.`,
+            `${error.message} Read “${file.name}” with OCR? The PDF stays in this browser and is not uploaded. OCR takes a few seconds per page.`,
           );
           if (controller.signal.aborted) throw new ConverterError("cancelled", "Conversion was cancelled.");
           setJobs((current) => current.map((job) => (job.id === id ? { ...job, state: "running" } : job)));
@@ -130,11 +132,12 @@ export function useImports({ readyRef, refreshDocuments, openDocument, onConvert
     }
   }, [notify, onConverted, openDocument, readyRef, refreshDocuments]);
 
-  function answerOcr(useOcr: boolean) {
+  // Stable, so the open prompt keeps focus where it is while the app re-renders.
+  const answerOcr = useCallback((useOcr: boolean) => {
     ocrResolution.current?.(useOcr);
     ocrResolution.current = null;
     setOcrTarget(null);
-  }
+  }, []);
 
   function cancelJob(id: string) {
     abortControllers.current.get(id)?.abort();
@@ -172,13 +175,13 @@ export async function persistConversion(result: ConversionResult) {
 }
 
 /**
- * Retry is offered only when trying again could work: unexpected errors and
- * storage failures. A file that is unsupported, corrupt, empty, encrypted or
+ * Retry is offered only when trying again could work: unexpected errors, storage
+ * failures and OCR files that did not download. A file that is unsupported, corrupt, empty, encrypted or
  * over a limit fails the same way every time.
  */
 function importFailureKind(error: unknown): ImportJob["failure"] {
   if (!(error instanceof ConverterError)) return "retryable";
   if (error.code === "unsupported") return "unsupported";
-  if (error.code === "storage") return "retryable";
+  if (error.code === "storage" || error.code === "ocr-unavailable") return "retryable";
   return "final";
 }

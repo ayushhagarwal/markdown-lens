@@ -20,6 +20,15 @@ export const scannedInvoiceHtml = `<!doctype html>
   </div>
 </body></html>`;
 
+/** German text whose umlauts and ß the English model cannot read. */
+export const scannedGermanHtml = `<!doctype html>
+<html lang="de"><body style="margin:0;background:#fff;color:#111;font:30px/1.6 Arial,Helvetica,sans-serif">
+  <div style="padding:120px 100px">
+    <h1 style="font-size:46px;margin:0 0 60px">Prüfung der Öfen</h1>
+    <p style="margin:0">Die Maße sind größer als im Lieferschein angegeben. Bitte überprüfen Sie die Stückzahl vor der nächsten Übergabe.</p>
+  </div>
+</body></html>`;
+
 /**
  * Builds a one-page PDF with no text layer: the page is only a JPEG picture of
  * `html`, which is what a scanner produces. Uses `page` to draw the picture.

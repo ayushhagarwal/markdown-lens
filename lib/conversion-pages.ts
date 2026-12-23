@@ -7,7 +7,7 @@ export const pdfPageConfig = {
   summary:
     "Markdown Lens converts PDF files, including scanned ones, into editable Markdown entirely in your browser. Choose a PDF, review the page-by-page output, and download a clean .md file without creating an account or uploading the document to a server.",
   supportingSummary:
-    "It reads selectable text from documentation exports, product specs, handbooks, and reports, and can read scanned pages with optional local English OCR.",
+    "It reads selectable text from documentation exports, product specs, handbooks, and reports, and can read scanned pages with optional local OCR in 10 languages.",
   cta: "Convert a PDF",
   sourceLabel: "Text-based PDF",
   sourceFileName: "product-handbook.pdf",
@@ -77,7 +77,7 @@ export const pdfPageConfig = {
     {
       title: "Scanned pages with local OCR",
       description:
-        "Pages with no text layer can be read with English OCR that runs in your browser. Each OCR page is marked with its confidence, and low-confidence pages are listed in the conversion report.",
+        "Pages with no text layer can be read with OCR that runs in your browser, in English, Chinese (Simplified), French, German, Hindi, Italian, Japanese, Korean, Portuguese, and Spanish. Each OCR page is marked with its confidence, and low-confidence pages are listed in the conversion report.",
     },
     {
       title: "Cleaner repeated margins",
@@ -89,7 +89,7 @@ export const pdfPageConfig = {
   limitsIntro:
     "A PDF stores positioned content rather than document semantics. These boundaries are stated up front so you can choose the right workflow.",
   limitations: [
-    "OCR for scanned pages reads English only, takes a few seconds per page, and can misread small print, handwriting, and low-quality scans.",
+    "OCR for scanned pages reads one chosen language per document, takes a few seconds per page, and can misread small print, handwriting, and low-quality scans.",
     "Images and charts are skipped; Markdown Lens does not upload or extract embedded image assets.",
     "Tables with merged cells or ruled layouts, multi-column pages, and precise typography may need manual cleanup.",
     "Password-protected, damaged, or unusually encoded PDFs may not open successfully.",
@@ -125,7 +125,7 @@ export const pdfPageConfig = {
     {
       question: "Can it convert a scanned PDF to Markdown?",
       answer:
-        "Yes. When a PDF has pages with no text layer, Markdown Lens offers to read them with English OCR that runs in your browser, so the scan is never uploaded. Each OCR page is marked with its confidence, and pages with low confidence are listed in the conversion report so you know what to check.",
+        "Yes. When a PDF has pages with no text layer, Markdown Lens offers to read them with OCR that runs in your browser, so the scan is never uploaded. You choose the language: English, Chinese (Simplified), French, German, Hindi, Italian, Japanese, Korean, Portuguese or Spanish. Each OCR page is marked with its confidence, and pages with low confidence are listed in the conversion report so you know what to check.",
     },
     {
       question: "Does it extract images from the PDF?",

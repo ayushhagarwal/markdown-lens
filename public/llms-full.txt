@@ -23,12 +23,12 @@ Markdown Lens is a free, privacy-first document-to-Markdown workbench. It conver
 - Convert PowerPoint slides, speaker notes, and embedded images
 - Convert visible Excel worksheets into Markdown tables
 - Convert HTML, CSV/TSV, JSON, XML, EPUB, and bounded ZIP archives
-- Import images as local assets with optional local English OCR
+- Import images as local assets with optional local OCR in 10 languages
 - Keep the generated source in the editor for review, copying, download, HTML export, or printing
 
 ### Document conversion limitations
 
-- Scanned or image-only PDFs need OCR before conversion
+- Scanned or image-only PDF pages are read with optional local OCR, which can misread low-quality scans
 - PDF images, charts, complex visual tables, multi-column layouts, and exact typography are not reconstructed
 - Legacy Word .doc files must be saved or exported as .docx first
 - Legacy PowerPoint .ppt and Excel .xls files must be exported to PPTX or XLSX
@@ -80,7 +80,7 @@ Markdown Lens is a free, privacy-first document-to-Markdown workbench. It conver
 
 ## Privacy
 
-Markdown Lens does not require an account. Rendering, document conversion, optional English image OCR, workspace persistence, sharing-state encoding, and export happen in the browser. Documents and assets use IndexedDB in the current browser profile. Document content is not sent to a Markdown Lens application backend.
+Markdown Lens does not require an account. Rendering, document conversion, optional OCR, workspace persistence, sharing-state encoding, and export happen in the browser. Documents and assets use IndexedDB in the current browser profile. Document content is not sent to a Markdown Lens application backend.
 
 Users should still avoid sharing sensitive content through copied URLs, exported files, browser extensions, or third-party services unless they understand those services' privacy behavior.
 
@@ -111,7 +111,7 @@ No. Markdown Lens processes supported documents and optional OCR in the browser 
 
 ### Can it convert PDF files to Markdown?
 
-Yes. It converts PDFs that contain selectable text into editable Markdown, retains page boundaries, and infers common document structure. Scanned PDFs require OCR first.
+Yes. It converts PDFs that contain selectable text into editable Markdown, retains page boundaries, and infers common document structure. Scanned pages can be read with optional local OCR, in English, Chinese (Simplified), French, German, Hindi, Italian, Japanese, Korean, Portuguese, and Spanish.
 
 ### Can it convert Word documents to Markdown?
 

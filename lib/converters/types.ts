@@ -1,3 +1,4 @@
+import type { OcrLanguage } from "@/lib/ocr-languages";
 import type { DocumentAsset, DocumentSource } from "@/lib/workspace/types";
 
 export type ConverterProgress = {
@@ -9,6 +10,8 @@ export type ConverterProgress = {
 
 export type ConversionOptions = {
   ocr?: boolean;
+  /** Language OCR reads; English when left out. */
+  ocrLanguage?: OcrLanguage;
   includeHiddenSheets?: boolean;
 };
 

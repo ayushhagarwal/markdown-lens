@@ -33,6 +33,7 @@ const CONVERTER_LABELS: Record<string, string> = {
 
 const STATISTIC_LABELS: Record<string, string> = {
   durationMs: "Time",
+  ocrLanguage: "OCR language",
   ocrPages: "OCR pages",
   ocrConfidence: "OCR confidence",
   expandedBytes: "Unpacked size",

@@ -140,6 +140,8 @@ import { readPdfSettings, useExports } from "@/components/workspace/use-exports"
 import { persistConversion, useImports } from "@/components/workspace/use-imports";
 import { useShareLinks } from "@/components/workspace/use-share-links";
 import { safeAssetFileName } from "@/lib/converters/helpers";
+import { readOcrLanguage, writeOcrLanguage } from "@/lib/ocr-languages";
+import { OcrLanguageSelect } from "@/components/workspace/ocr-language-select";
 import { readLocalPreference, removeLocalPreference, writeLocalPreference } from "@/lib/local-preference";
 import type { DiffSource } from "@/components/workspace/diff-dialog";
 import { findTableAt, type TableModel } from "@/lib/markdown-table";
@@ -2058,7 +2060,7 @@ export function MarkdownLensApp() {
       ) : null}
       {renameTarget ? <RenameDialog value={renameValue} onChange={setRenameValue} onSubmit={() => void submitRename()} onClose={() => setRenameTarget(null)} /> : null}
       {deleteTarget ? <ConfirmDialog title="Delete document permanently?" message={`“${deleteTarget.title}” cannot be recovered after deletion.`} confirmLabel="Delete permanently" onConfirm={() => void confirmDeleteForever()} onClose={() => setDeleteTarget(null)} /> : null}
-      {ocrTarget ? <ConfirmDialog title="Run local OCR?" message={ocrTarget.message} confirmLabel="Run OCR" onConfirm={() => answerOcr(true)} onClose={() => answerOcr(false)} /> : null}
+      {ocrTarget ? <OcrDialog message={ocrTarget.message} onAnswer={answerOcr} /> : null}
     </div>
   );
 }
@@ -2150,7 +2152,26 @@ function RenameDialog({ value, onChange, onSubmit, onClose }: { value: string; o
   );
 }
 
-function ConfirmDialog({ title, message, confirmLabel, onConfirm, onClose }: { title: string; message: string; confirmLabel: string; onConfirm: () => void; onClose: () => void }) {
+function OcrDialog({ message, onAnswer }: { message: string; onAnswer: (useOcr: boolean) => void }) {
+  const [language, setLanguage] = useState(readOcrLanguage);
+  const decline = useCallback(() => onAnswer(false), [onAnswer]);
+  return (
+    <ConfirmDialog
+      title="Run local OCR?"
+      message={message}
+      confirmLabel="Run OCR"
+      onConfirm={() => {
+        writeOcrLanguage(language);
+        onAnswer(true);
+      }}
+      onClose={decline}
+    >
+      <OcrLanguageSelect id="ocr-dialog-language" value={language} onChange={setLanguage} />
+    </ConfirmDialog>
+  );
+}
+
+function ConfirmDialog({ title, message, confirmLabel, onConfirm, onClose, children }: { title: string; message: string; confirmLabel: string; onConfirm: () => void; onClose: () => void; children?: React.ReactNode }) {
   const destructive = /delete/i.test(confirmLabel);
   return (
     <DialogShell onClose={onClose} role="alertdialog" labelledBy="confirm-dialog-title" describedBy="confirm-dialog-message" dismissOnBackdrop={false} layer={70} className="max-w-md p-6">
@@ -2163,6 +2184,7 @@ function ConfirmDialog({ title, message, confirmLabel, onConfirm, onClose }: { t
           <p id="confirm-dialog-message" className="mt-1.5 text-sm leading-6 text-muted-foreground">{message}</p>
         </div>
       </div>
+      {children ? <div className="mt-5">{children}</div> : null}
       <div className="mt-6 flex justify-end gap-2">
         <button type="button" onClick={onClose} className={dialogCancelButton}>Cancel</button>
         <button type="button" onClick={onConfirm} className={destructive ? dialogDangerButton : dialogConfirmButton}>{confirmLabel}</button>

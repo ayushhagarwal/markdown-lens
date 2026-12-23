@@ -9,6 +9,7 @@ import {
 } from "@/lib/converters/types";
 import { ConverterError, throwIfAborted } from "@/lib/converters/error";
 import { createPdfOcrEngine, hasTextLayer, type PdfOcrEngine } from "@/lib/pdf-ocr";
+import { ocrLanguageLabel, type OcrLanguage } from "@/lib/ocr-languages";
 import { yieldToBrowser } from "@/lib/yield-to-browser";
 
 const PDF_SIZE_LIMIT_BYTES = 100 * 1024 * 1024;
@@ -29,6 +30,8 @@ export type PdfImportOptions = {
    * person can choose.
    */
   ocr?: boolean;
+  /** Language OCR reads; English when left out. */
+  ocrLanguage?: OcrLanguage;
 };
 
 /** A page is low confidence when Tesseract's mean word confidence is below this. */
@@ -145,7 +148,7 @@ export async function importPdfAsMarkdown(
             if (options.ocr) {
               if (!ocrEngine) {
                 onProgress({ currentPage: pageNumber, totalPages: document.numPages, loadingOcr: true });
-                ocrEngine = await createPdfOcrEngine(signal);
+                ocrEngine = await createPdfOcrEngine(signal, options.ocrLanguage);
               }
               onProgress({ currentPage: pageNumber, totalPages: document.numPages, ocrPercent: 0 });
               const recognized = await ocrEngine.recognizePage(page, (ocrPercent) => {
@@ -223,7 +226,7 @@ export async function importPdfAsMarkdown(
           throw new PdfImportError(
             "no-text",
             options.ocr
-              ? "OCR did not find readable English text in this PDF."
+              ? `OCR did not find readable ${ocrLanguageLabel(options.ocrLanguage)} text in this PDF.`
               : "This PDF has no extractable text. Open it again and choose Run OCR to read its scanned pages.",
           );
         }
