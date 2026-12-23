@@ -210,8 +210,9 @@ test("scans in other languages are read with the chosen OCR language, which is r
   await expect(language).toHaveValue("deu");
   await dialog.getByRole("button", { name: "Run OCR" }).click();
   const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
-  await expect(editor).toContainText("Prüfung der Öfen", { timeout: 90_000 });
-  await expect(editor).toContainText("größer");
+  // Only the paragraph: the heading's "Ö" is read as "O" with some system fonts.
+  await expect(editor).toContainText("Die Maße sind größer", { timeout: 60_000 });
+  await expect(editor).toContainText("nächsten Übergabe");
 });
 
 test("batch convert packs many files into one Markdown ZIP", async ({ page }, testInfo) => {
