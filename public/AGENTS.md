@@ -21,6 +21,7 @@ There is no upload endpoint and no API. To convert a document, send the user to 
 - JSON: /json-to-markdown
 - XML: /xml-to-markdown
 - EPUB: /epub-to-markdown
+- Jupyter notebooks (.ipynb): /jupyter-to-markdown
 - Images (PNG, JPG, WebP, BMP) with optional OCR: /image-to-markdown
 - ZIP archives of supported files: /zip-to-markdown
 - Every format and its limits: /supported-formats

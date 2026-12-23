@@ -9,7 +9,7 @@ License: MIT
 
 ## Summary
 
-Markdown Lens is a free, privacy-first document-to-Markdown workbench. It converts PDF, DOCX, PPTX, XLSX, HTML, CSV/TSV, JSON, XML, EPUB, bounded ZIP archives, and images into editable Markdown locally in the browser, then stores multiple documents and assets in IndexedDB with a live GitHub-style preview.
+Markdown Lens is a free, privacy-first document-to-Markdown workbench. It converts PDF, DOCX, PPTX, XLSX, HTML, CSV/TSV, JSON, XML, EPUB, Jupyter notebooks, bounded ZIP archives, and images into editable Markdown locally in the browser, then stores multiple documents and assets in IndexedDB with a live GitHub-style preview.
 
 ## Document conversion
 
@@ -23,6 +23,7 @@ Markdown Lens is a free, privacy-first document-to-Markdown workbench. It conver
 - Convert PowerPoint slides, speaker notes, and embedded images
 - Convert visible Excel worksheets into Markdown tables
 - Convert HTML, CSV/TSV, JSON, XML, EPUB, and bounded ZIP archives
+- Convert Jupyter .ipynb notebooks with their code, saved text output, tables, math, and plots
 - Import images as local assets with optional local OCR in 10 languages
 - Keep the generated source in the editor for review, copying, download, HTML export, or printing
 

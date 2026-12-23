@@ -1,5 +1,5 @@
 export const WORKSPACE_IMPORT_ACCEPT =
-  ".md,.markdown,.txt,.pdf,.docx,.pptx,.xlsx,.html,.htm,.csv,.tsv,.json,.xml,.epub,.zip,.png,.jpg,.jpeg,.webp,.bmp";
+  ".md,.markdown,.txt,.pdf,.docx,.pptx,.xlsx,.html,.htm,.csv,.tsv,.json,.xml,.epub,.ipynb,.zip,.png,.jpg,.jpeg,.webp,.bmp";
 
 export type LandingImportTarget = {
   accept: string;
@@ -11,7 +11,7 @@ const landingImports = {
   "/": {
     accept: WORKSPACE_IMPORT_ACCEPT,
     fileLabel: "Choose a file to convert",
-    rejectMessage: "Drop a supported document. PDF, Word, PowerPoint, Excel, HTML, EPUB, data, images, and ZIP files can be converted here.",
+    rejectMessage: "Drop a supported document. PDF, Word, PowerPoint, Excel, HTML, EPUB, Jupyter, data, images, and ZIP files can be converted here.",
   },
   "/pdf-to-markdown": {
     accept: ".pdf",
@@ -67,6 +67,11 @@ const landingImports = {
     accept: ".epub",
     fileLabel: "Choose an EPUB file to convert",
     rejectMessage: "Drop an .epub file to convert it on this page.",
+  },
+  "/jupyter-to-markdown": {
+    accept: ".ipynb",
+    fileLabel: "Choose a Jupyter notebook to convert",
+    rejectMessage: "Drop an .ipynb file to convert it on this page.",
   },
   "/image-to-markdown": {
     accept: ".png,.jpg,.jpeg,.webp,.bmp",

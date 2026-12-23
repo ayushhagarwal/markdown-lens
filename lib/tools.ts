@@ -50,7 +50,7 @@ export type ToolIcon =
   | "pdf" | "word" | "slides" | "sheet" | "html" | "book" | "table" | "braces" | "code" | "image" | "archive"
   | "file-plus" | "grid" | "search" | "list" | "book-open" | "check" | "diff" | "history"
   | "file-down" | "printer" | "globe" | "clipboard" | "link" | "files" | "folder" | "archive-restore"
-  | "batch" | "folder-archive" | "sparkles";
+  | "batch" | "folder-archive" | "sparkles" | "notebook";
 
 type ToolBase = { id: string; stage: ToolStageId; name: string; description: string; icon: ToolIcon; keywords?: string };
 
@@ -70,6 +70,7 @@ export const tools: Tool[] = [
   { id: "xlsx", stage: "bring-in", kind: "import", name: "Excel to Markdown", description: "Each sheet becomes a Markdown table.", icon: "sheet", accept: ".xlsx", learnMore: "/excel-to-markdown" },
   { id: "html", stage: "bring-in", kind: "import", name: "HTML to Markdown", description: "Saved web pages and HTML exports.", icon: "html", accept: ".html,.htm", learnMore: "/html-to-markdown" },
   { id: "epub", stage: "bring-in", kind: "import", name: "EPUB to Markdown", description: "Book chapters, in reading order.", icon: "book", accept: ".epub", learnMore: "/epub-to-markdown" },
+  { id: "jupyter", stage: "bring-in", kind: "import", name: "Jupyter to Markdown", description: "Notebook code, output, tables and plots.", icon: "notebook", accept: ".ipynb", learnMore: "/jupyter-to-markdown", keywords: "ipynb notebook python colab data science" },
   { id: "csv", stage: "bring-in", kind: "import", name: "CSV or TSV to table", description: "Spreadsheet exports as Markdown tables.", icon: "table", accept: ".csv,.tsv", learnMore: "/csv-to-markdown" },
   { id: "json", stage: "bring-in", kind: "import", name: "JSON to Markdown", description: "Data in a fenced, highlighted block.", icon: "braces", accept: ".json", learnMore: "/json-to-markdown" },
   { id: "xml", stage: "bring-in", kind: "import", name: "XML to Markdown", description: "Feeds and configs in a fenced block.", icon: "code", accept: ".xml", learnMore: "/xml-to-markdown" },

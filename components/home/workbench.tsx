@@ -187,7 +187,7 @@ function DropZone() {
           <p className="eyebrow">Free, private Markdown editor and converter</p>
           <h1 id="start-title" className="display mt-4 text-[clamp(2.2rem,4.6vw,3.6rem)] leading-[1.05]">Drop a file. Get editable Markdown.</h1>
           <p className="mt-5 max-w-xl text-pretty text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
-            PDF, Word, PowerPoint, Excel, HTML, EPUB, data, images and ZIPs convert right here, then open beside a live
+            PDF, Word, PowerPoint, Excel, HTML, EPUB, Jupyter, data, images and ZIPs convert right here, then open beside a live
             GitHub-style preview.<span className="hidden [@media(pointer:fine)]:inline"> Drop a file anywhere on this page.</span>
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">

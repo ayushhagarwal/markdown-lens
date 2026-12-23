@@ -25,6 +25,7 @@ const CONVERTER_LABELS: Record<string, string> = {
   json: "JSON",
   xml: "XML",
   epub: "EPUB",
+  notebook: "Jupyter notebook",
   image: "Image",
   archive: "ZIP",
   "legacy-office": "Legacy Office",

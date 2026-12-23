@@ -10,6 +10,7 @@ const FORMAT_LABELS: Record<string, string> = {
   json: "JSON",
   xml: "XML",
   epub: "EPUB",
+  ipynb: "IPYNB",
   zip: "ZIP",
   md: "MD",
   markdown: "MD",

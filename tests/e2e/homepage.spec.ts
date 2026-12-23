@@ -218,6 +218,7 @@ test("@a11y public converter pages have no accessibility violations", async ({ p
     "/json-to-markdown",
     "/xml-to-markdown",
     "/epub-to-markdown",
+    "/jupyter-to-markdown",
     "/image-to-markdown",
     "/zip-to-markdown",
   ]) {
@@ -250,6 +251,7 @@ test("public converter pages fit the mobile viewport", async ({ page }, testInfo
     "/json-to-markdown",
     "/xml-to-markdown",
     "/epub-to-markdown",
+    "/jupyter-to-markdown",
     "/image-to-markdown",
     "/zip-to-markdown",
   ]) {

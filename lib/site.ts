@@ -10,7 +10,7 @@ export const siteConfig = {
   supportEmail: "support@ayushdev.com",
   title: "Free Local Markdown Editor and Document Converter | Markdown Lens",
   description:
-    "Markdown Lens is a free, privacy-first Markdown editor and document-to-Markdown workbench with local PDF, Word, PowerPoint, Excel, HTML, EPUB, data, archive, and image OCR conversion plus editable GitHub-style previews.",
+    "Markdown Lens is a free, privacy-first Markdown editor and document-to-Markdown workbench with local PDF, Word, PowerPoint, Excel, HTML, EPUB, Jupyter, data, archive, and image OCR conversion plus editable GitHub-style previews.",
   shortDescription:
     "Edit Markdown privately in your browser and convert PDF, Word, PowerPoint, Excel, HTML, and more into GitHub-style Markdown without an account or server upload.",
   dateModified: "2026-09-04",
@@ -34,6 +34,7 @@ export const siteConfig = {
     "Upload PDFs and Word .docx files",
     "Convert PowerPoint .pptx and Excel .xlsx locally",
     "Convert HTML, CSV, TSV, JSON, XML, EPUB, and safe ZIP archives locally",
+    "Convert Jupyter .ipynb notebooks with their code, tables, math, and plots",
     "Import images with optional local OCR in 10 languages",
     "Convert text-based PDFs to Markdown locally",
     "Convert Word .docx files to Markdown locally",
@@ -88,6 +89,7 @@ export const converterLinks = [
   { href: "/json-to-markdown", label: "JSON", description: "Turn JSON into fenced Markdown." },
   { href: "/xml-to-markdown", label: "XML", description: "Turn XML into fenced Markdown." },
   { href: "/epub-to-markdown", label: "EPUB", description: "Convert EPUB chapters locally." },
+  { href: "/jupyter-to-markdown", label: "Jupyter", description: "Convert .ipynb notebooks with outputs." },
   { href: "/image-to-markdown", label: "Images", description: "Import images with optional OCR." },
   { href: "/zip-to-markdown", label: "ZIP", description: "Import supported files from a ZIP." },
 ] as const;
@@ -105,10 +107,10 @@ export const exportLinks = [
  * `lastmod` changed.
  */
 const pageModified: Record<string, string> = {
-  "": "2026-12-19",
-  "/pdf-to-markdown": "2026-11-30",
+  "": "2026-12-23",
+  "/pdf-to-markdown": "2026-12-23",
   "/word-to-markdown": "2026-11-30",
-  "/supported-formats": "2026-11-30",
+  "/supported-formats": "2026-12-23",
   "/markdown-cheatsheet": "2026-11-12",
   "/pptx-to-markdown": "2026-12-19",
   "/excel-to-markdown": "2026-11-12",
@@ -117,12 +119,13 @@ const pageModified: Record<string, string> = {
   "/json-to-markdown": "2026-11-12",
   "/xml-to-markdown": "2026-11-12",
   "/epub-to-markdown": "2026-11-12",
-  "/image-to-markdown": "2026-12-19",
+  "/jupyter-to-markdown": "2026-12-23",
+  "/image-to-markdown": "2026-12-23",
   "/zip-to-markdown": "2026-11-12",
   "/markdown-to-word": "2026-11-30",
   "/markdown-to-pdf": "2026-11-30",
-  "/about": "2026-11-12",
-  "/privacy": "2026-11-12",
+  "/about": "2026-12-23",
+  "/privacy": "2026-12-23",
 };
 
 export function modifiedFor(path: string) {

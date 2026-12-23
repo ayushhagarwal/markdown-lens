@@ -18,7 +18,7 @@ import { copyBytes } from "@/lib/bytes";
 
 export const converterCapabilities = [
   { label: "Markdown", extensions: "MD, MARKDOWN, TXT" },
-  { label: "Documents", extensions: "PDF, DOCX, HTML, EPUB" },
+  { label: "Documents", extensions: "PDF, DOCX, HTML, EPUB, IPYNB" },
   { label: "Office", extensions: "PPTX, XLSX" },
   { label: "Structured data", extensions: "CSV, TSV, JSON, XML" },
   { label: "Images", extensions: "PNG, JPG, WEBP, BMP + local OCR" },
@@ -33,7 +33,10 @@ async function converters() {
     import("@/lib/converters/document-converters"),
     import("@/lib/converters/office-converters"),
     import("@/lib/converters/image-converter"),
-  ]).then(([text, documents, office, image]) => [
+    import("@/lib/converters/notebook-converter"),
+  ]).then(([text, documents, office, image, notebook]) => [
+    // First, because browsers may report .ipynb files as JSON.
+    notebook.notebookConverter,
     ...text.textConverters,
     ...documents.documentConverters,
     ...office.officeConverters,
