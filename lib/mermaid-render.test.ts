@@ -1,6 +1,7 @@
 import mermaid from "mermaid";
 import { describe, expect, it } from "vitest";
 import { mermaidConfig } from "@/lib/mermaid-config";
+import { paintSankeyFlows } from "@/lib/mermaid-sankey";
 import { sanitizeMermaidSvg, stripMermaidRemoteResources } from "@/lib/mermaid-security";
 import { markedMermaidDiagrams, unmarkedMermaidDiagrams } from "@/tests/fixtures/markdown";
 
@@ -8,7 +9,7 @@ import { markedMermaidDiagrams, unmarkedMermaidDiagrams } from "@/tests/fixtures
 async function render(code: string, { strip = true, theme = "light" as "light" | "dark" } = {}) {
   mermaid.initialize(mermaidConfig(theme));
   const { svg } = await mermaid.render("probe", strip ? stripMermaidRemoteResources(code) : code);
-  return { raw: svg, safe: sanitizeMermaidSvg(svg) };
+  return { raw: svg, safe: sanitizeMermaidSvg(paintSankeyFlows(svg, theme)) };
 }
 
 describe("installed Mermaid output", () => {
@@ -45,6 +46,20 @@ describe("installed Mermaid output", () => {
       }
     },
   );
+
+  it.each([
+    ["by default", "", ["#4e79a7", "#f28e2c"]],
+    ["when the text asks for gradients", '%%{init: {"sankey": {"linkColor": "gradient"}}}%%\n', ["#4e79a7", "#f28e2c"]],
+    ["in the colour the text asks for", '%%{init: {"sankey": {"linkColor": "target"}}}%%\n', ["#f28e2c", "#e15759"]],
+  ])("keeps Sankey flows visible %s", async (_, settings, colors) => {
+    for (const theme of ["light", "dark"] as const) {
+      const { safe } = await render(`${settings}sankey-beta\na,b,5\nb,c,3`, { theme });
+      const flows = Array.from(new DOMParser().parseFromString(safe, "image/svg+xml").querySelectorAll(".link"));
+      expect(flows.map((flow) => flow.querySelector("path")?.getAttribute("stroke"))).toEqual(colors);
+      expect(flows[0]?.getAttribute("style")).toBe(`mix-blend-mode:${theme === "dark" ? "screen" : "multiply"}`);
+      expect(safe).not.toMatch(/url\s*\(/i);
+    }
+  });
 
   it("refuses more edges than the limit, even when the text raises it", async () => {
     const edges = Array.from({ length: 501 }, (_, index) => `  A${index} --> B${index}`).join("\n");

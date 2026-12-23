@@ -34,6 +34,7 @@ import {
 import { mermaidConfig } from "@/lib/mermaid-config";
 import { setMermaidAutoRender, useMermaidAutoRender } from "@/lib/mermaid-preference";
 import { previewRehypePlugins, previewRemarkPlugins, previewRemarkRehypeOptions } from "@/lib/markdown-html";
+import { paintSankeyFlows } from "@/lib/mermaid-sankey";
 import { assertMermaidDiagramSafe, sanitizeMermaidSvg, stripMermaidRemoteResources } from "@/lib/mermaid-security";
 
 let mermaidRenderQueue: Promise<void> = Promise.resolve();
@@ -324,7 +325,7 @@ function MermaidDiagram({ code, theme }: { code: string; theme: "light" | "dark"
         if (cancelled) return;
         mermaid.initialize(mermaidConfig(theme));
         const rendered = await mermaid.render(`markdown-lens-mermaid-${crypto.randomUUID()}`, source);
-        const svg = sanitizeMermaidSvg(rendered.svg);
+        const svg = sanitizeMermaidSvg(paintSankeyFlows(rendered.svg, theme));
         if (svg.length > MAX_MERMAID_SVG_CHARACTERS) {
           throw new Error("The rendered Mermaid diagram exceeds the SVG output limit.");
         }
