@@ -36,7 +36,7 @@ describe("OCR languages", () => {
       queueMicrotask(() => options.errorHandler("Network error"));
       return new Promise(() => undefined);
     });
-    await expect(createOcrWorker(() => undefined, "hin")).rejects.toMatchObject({
+    await expect(createOcrWorker(() => undefined, new AbortController().signal, "hin")).rejects.toMatchObject({
       code: "ocr-unavailable",
       message: expect.stringContaining("Hindi"),
     });

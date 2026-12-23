@@ -1,6 +1,7 @@
 import type { PDFPageProxy } from "pdfjs-dist";
 import type { PdfTextSpan } from "@/lib/pdf-to-markdown";
 import type { OcrLanguage } from "@/lib/ocr-languages";
+import { abortable } from "@/lib/converters/error";
 import { createOcrWorker } from "@/lib/ocr-worker";
 
 /** Pages with fewer visible characters than this are treated as scanned images. */
@@ -94,18 +95,10 @@ export type PdfOcrEngine = {
   terminate(): Promise<void>;
 };
 
-/** Starts one local Tesseract worker that is reused for every scanned page. */
+/** Starts one local Tesseract worker that is reused for every scanned page. Aborting `signal` stops it. */
 export async function createPdfOcrEngine(signal: AbortSignal, language?: OcrLanguage): Promise<PdfOcrEngine> {
   let reportProgress: (percent: number) => void = () => undefined;
-  const worker = await createOcrWorker((percent) => reportProgress(percent), language);
-  let terminated = false;
-  const terminate = async () => {
-    if (terminated) return;
-    terminated = true;
-    await worker.terminate().catch(() => undefined);
-  };
-  // Recognition of a page cannot be interrupted any other way.
-  signal.addEventListener("abort", () => void terminate(), { once: true });
+  const worker = await createOcrWorker((percent) => reportProgress(percent), signal, language);
   await worker.setParameters({ user_defined_dpi: "300", preserve_interword_spaces: "1" });
 
   return {
@@ -119,7 +112,14 @@ export async function createPdfOcrEngine(signal: AbortSignal, language?: OcrLang
       const context = canvas.getContext("2d", { willReadFrequently: true });
       if (!context) throw new Error("This browser could not prepare a canvas for OCR.");
       try {
-        await page.render({ canvas, canvasContext: context, viewport, background: "#ffffff" }).promise;
+        const rendering = page.render({ canvas, canvasContext: context, viewport, background: "#ffffff" });
+        const stopRendering = () => rendering.cancel();
+        signal.addEventListener("abort", stopRendering, { once: true });
+        try {
+          await abortable(signal, () => rendering.promise);
+        } finally {
+          signal.removeEventListener("abort", stopRendering);
+        }
         reportProgress = onProgress;
         const result = await worker.recognize(canvas, {}, { blocks: true, text: false });
         const lines = (result.data.blocks ?? []).flatMap((block) =>
@@ -133,6 +133,8 @@ export async function createPdfOcrEngine(signal: AbortSignal, language?: OcrLang
         canvas.height = 0;
       }
     },
-    terminate,
+    terminate: async () => {
+      await worker.terminate().catch(() => undefined);
+    },
   };
 }

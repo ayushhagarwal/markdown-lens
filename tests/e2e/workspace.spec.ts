@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { readFile } from "node:fs/promises";
-import { createScannedPdf, scannedGermanHtml } from "../fixtures/scanned-pdf";
+import { createScannedPdf, denseScanHtml, scannedGermanHtml } from "../fixtures/scanned-pdf";
 
 /**
  * Replaces the editor's whole text and checks it took. On the mobile project
@@ -215,6 +215,45 @@ test("scans in other languages are read with the chosen OCR language, which is r
   await expect(editor).toContainText("nächsten Übergabe");
 });
 
+test("cancelling OCR stops the job and lets the next file open", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "OCR is the same on every screen size; one run is enough");
+  test.setTimeout(120_000);
+  const pdf = await createScannedPdf(page, denseScanHtml);
+  await page.setContent(denseScanHtml);
+  const png = await page.screenshot({ fullPage: true });
+  await page.goto("/editor");
+  const fileInput = page.getByLabel("Open or convert local documents");
+  const documents = page.getByRole("complementary", { name: "Documents" });
+  const jobs = page.getByRole("list", { name: "Conversion jobs" }).getByRole("listitem");
+  const notes = { name: "after.md", mimeType: "text/markdown", buffer: Buffer.from("# Opened after cancelling\n") };
+  const scans = [
+    { file: { name: "dense.pdf", mimeType: "application/pdf", buffer: pdf }, reading: /Reading scanned page 1 of 1 with OCR… [1-9]\d?%/ },
+    { file: { name: "dense.png", mimeType: "image/png", buffer: png }, reading: /Recognizing text locally… [1-9]\d?%/ },
+  ];
+
+  for (const { file, reading } of scans) {
+    await fileInput.setInputFiles([file, notes]);
+    await page.getByRole("alertdialog", { name: "Run local OCR?" }).getByRole("button", { name: "Run OCR" }).click();
+    const job = jobs.filter({ hasText: file.name });
+    await expect(job).toContainText(reading, { timeout: 60_000 });
+    await job.getByRole("button", { name: `Cancel conversion of ${file.name}` }).click();
+    await expect(job).toContainText("Conversion was cancelled.", { timeout: 3_000 });
+    await expect(jobs.filter({ hasText: "after.md" })).toContainText("Done");
+    await expect(documents.getByRole("button", { name: "Actions for dense" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Clear finished" }).click();
+  }
+
+  // Stop in batch convert uses the same signal.
+  await page.goto("/editor?tool=batch");
+  const dialog = page.getByRole("dialog", { name: "Batch convert to ZIP" });
+  await dialog.getByLabel("Files to batch convert").setInputFiles(scans.map(({ file }) => file));
+  await dialog.getByRole("checkbox", { name: /OCR/ }).check();
+  await dialog.getByRole("button", { name: "Convert 2 files" }).click();
+  await expect(dialog).toContainText(scans[0].reading, { timeout: 60_000 });
+  await dialog.getByRole("button", { name: "Stop" }).click();
+  await expect(dialog.getByRole("button", { name: "Convert 2 files" })).toBeEnabled({ timeout: 3_000 });
+});
+
 test("batch convert packs many files into one Markdown ZIP", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "desktop download flow");
   await page.goto("/editor?tool=batch");
@@ -406,6 +445,40 @@ test("documents persist independently across immediate switches, rename, trash, 
   await expect(documents.getByRole("button", { name: /^MD Second independent draft/ })).toBeVisible();
   await documents.getByRole("button", { name: /^MD Second independent draft/ }).click();
   await expect(editor).toContainText("Second independent draft");
+});
+
+test("typing only names the untitled document it is typed in", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "desktop document rail interaction");
+  await page.goto("/editor");
+  const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
+  const documents = page.getByRole("complementary", { name: "Documents" });
+  const untitled = documents.getByRole("button", { name: /^MD Untitled document/ });
+  const newDocument = page.getByRole("button", { name: "New document" }).first();
+
+  // With two empty documents, typing in the second leaves the first alone.
+  await newDocument.click();
+  await expect(untitled).toHaveCount(1);
+  await newDocument.click();
+  await expect(untitled).toHaveCount(2);
+  await editor.click();
+  await page.keyboard.insertText("# Second");
+  await expect(documents.getByRole("button", { name: /^MD Second/ })).toHaveCount(1);
+  await expect(untitled).toHaveCount(1);
+
+  // A name chosen for an empty document stays.
+  await untitled.click();
+  await expect(editor).not.toContainText("Second");
+  await documents.getByRole("button", { name: "Actions for Untitled document" }).click();
+  await documents.getByRole("menuitem", { name: "Rename document" }).click();
+  const renameDialog = page.getByRole("dialog", { name: "Rename document" });
+  await renameDialog.getByLabel("Document name").fill("Mine");
+  await renameDialog.getByRole("button", { name: "Save name" }).click();
+  await expect(documents.getByRole("button", { name: /^MD Mine/ })).toBeVisible();
+  await editor.click();
+  await page.keyboard.insertText("# Heading text");
+  await expect(page.locator(".markdown-body").getByRole("heading", { name: "Heading text" })).toBeVisible();
+  await expect(documents.getByRole("button", { name: /^MD Mine/ })).toBeVisible();
+  await expect(documents.getByRole("button", { name: /^MD Heading text/ })).toHaveCount(0);
 });
 
 test("blocked IndexedDB falls back to an actionable session workspace", async ({ page }) => {

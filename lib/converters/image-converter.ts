@@ -49,7 +49,7 @@ export const imageConverter: LocalConverter = {
           total: 100,
           message: `Recognizing text locally… ${percent}%`,
         });
-      }, options.ocrLanguage);
+      }, context.signal, options.ocrLanguage);
       try {
         // Without this, Tesseract puts a space between the pieces of each word in these scripts.
         if (["kor", "jpn", "chi_sim"].includes(options.ocrLanguage ?? "")) {

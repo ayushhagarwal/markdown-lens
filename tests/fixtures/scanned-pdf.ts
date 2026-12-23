@@ -29,6 +29,12 @@ export const scannedGermanHtml = `<!doctype html>
   </div>
 </body></html>`;
 
+/** A page full of small text, which takes OCR long enough to cancel it part-way. */
+export const denseScanHtml = `<!doctype html>
+<html><body style="margin:0;background:#fff;color:#111;font:16px/1.35 Arial,Helvetica,sans-serif">
+  <div style="padding:60px">${"Every line item was checked against the delivery note before the invoice was approved for payment. ".repeat(130)}</div>
+</body></html>`;
+
 /**
  * Builds a one-page PDF with no text layer: the page is only a JPEG picture of
  * `html`, which is what a scanner produces. Uses `page` to draw the picture.

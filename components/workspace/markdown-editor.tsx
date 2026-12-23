@@ -197,6 +197,10 @@ export const MarkdownEditor = memo(function MarkdownEditor({
   onPasteConverted: (revert: RevertPaste) => void;
   onReady: (actions: MarkdownEditorActions) => void;
 }) {
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  // One identity, so a new `onChange` does not reconfigure the editor.
+  const handleChange = useCallback((next: string) => onChangeRef.current(next), []);
   const onPasteImagesRef = useRef(onPasteImages);
   onPasteImagesRef.current = onPasteImages;
   const onPasteConvertedRef = useRef(onPasteConverted);
@@ -300,7 +304,7 @@ export const MarkdownEditor = memo(function MarkdownEditor({
       theme={theme === "dark" ? "dark" : "light"}
       extensions={extensions}
       basicSetup={BASIC_SETUP}
-      onChange={onChange}
+      onChange={handleChange}
       onCreateEditor={(view) => {
         const lineAt = (lineNumber: number) => view.state.doc.line(Math.min(Math.max(1, lineNumber), view.state.doc.lines));
         const actions: MarkdownEditorActions = {
@@ -367,4 +371,15 @@ export const MarkdownEditor = memo(function MarkdownEditor({
       className="h-full overflow-hidden"
     />
   );
-}, (previous, next) => previous.value === next.value && previous.theme === next.theme && previous.fontSize === next.fontSize && previous.lineWrap === next.lineWrap && previous.extraExtensions === next.extraExtensions);
+}, (previous, next) =>
+  previous.value === next.value &&
+  previous.theme === next.theme &&
+  previous.fontSize === next.fontSize &&
+  previous.lineWrap === next.lineWrap &&
+  previous.extraExtensions === next.extraExtensions &&
+  // Skipping a new callback would leave the editor calling one for the document shown before.
+  previous.onChange === next.onChange &&
+  previous.onCursorChange === next.onCursorChange &&
+  previous.onPasteImages === next.onPasteImages &&
+  previous.onPasteConverted === next.onPasteConverted);
+// `onReady` is left out: it is only used when the editor is created.

@@ -2,6 +2,14 @@
 
 All notable Markdown Lens changes are documented here.
 
+## Unreleased
+
+### Fixed
+
+- Cancelling OCR of a scanned PDF stops it right away and the next file opens. It used to stay on "Reading scanned page" and block every file after it. Stop in Batch convert works the same way.
+- Cancelling OCR of an image stops it. It used to carry on and open the document anyway.
+- A document you renamed keeps its name when you start typing in it, and typing in one empty document no longer renames another.
+
 ## v2.4.0 - 2026-12-23
 
 Jupyter notebook conversion and OCR in 10 languages.

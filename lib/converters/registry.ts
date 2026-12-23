@@ -113,6 +113,7 @@ async function convertArchive(file: File, options: ConversionOptions, context: C
       if (child.markdown.trim()) children.push(child);
       else warnings.push(`Empty file skipped: ${path}`);
     } catch (error) {
+      throwIfAborted(context.signal);
       warnings.push(`${path}: ${error instanceof Error ? error.message : "conversion failed"}`);
     }
   }
