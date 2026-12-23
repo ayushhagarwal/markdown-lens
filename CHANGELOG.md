@@ -8,6 +8,20 @@ All notable Markdown Lens changes are documented here.
 
 - Batch convert to ZIP: convert many files or a whole folder at once and download the Markdown as one ZIP that keeps the folder structure. Each document's images go in its own `assets/` folder, image links can be standard Markdown or Obsidian embeds, front matter (title, source file, date) is optional, and `conversion-report.md` lists warnings and files that were not converted. OCR for scans is a single opt-in for the whole batch. The results can also be added to Documents.
 - Export all as Markdown: every document in the workspace as a `.md` file, with its images, in one ZIP. In the Export menu, the command palette and the tools list.
+- Word equations are converted to LaTeX, as `$` inline math or `$$` blocks. They used to disappear from the result.
+- Smart paste: formatted text pasted from web pages, Google Docs, Word, Excel or Sheets arrives as Markdown, with headings, lists, tables, links and code kept. "Use plain text" or Undo goes back, `⌘/Ctrl ⇧ V` pastes plain text, and pasting inside a code block never converts.
+- Prepare for AI: turn one or more documents into text for an AI assistant. Images, page markers and link addresses can be left out, long documents split at headings into parts that say where they belong, and a token estimate updates as you choose. Nothing is sent anywhere.
+
+### Changed
+
+- Saved web pages are converted without their menus, banners and footers when the page marks its main content. The conversion report says so.
+
+### Fixed
+
+- Excel dates, times, percentages and TRUE/FALSE values are written as readable values instead of the numbers Excel stores (`2025-12-09`, not `46000`).
+- Excel cells with rich text or preserved spaces no longer pick up formatting attributes, and phonetic guides are left out.
+- CSV, HTML, XML, JSON and text files that are not UTF-8 are read in their declared or detected encoding, with a warning when it was detected.
+- EPUB images are kept as document assets. Images that cannot be stored are reported instead of leaving broken links.
 
 ### Fixed
 

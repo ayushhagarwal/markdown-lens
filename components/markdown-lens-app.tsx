@@ -26,6 +26,7 @@ import {
   Eye,
   FileArchive,
   FolderArchive,
+  Sparkles,
   FileDown,
   FilePlus2,
   FileText,
@@ -110,12 +111,15 @@ import {
   type DocumentRecord,
   type DocumentVersion,
 } from "@/lib/workspace/types";
-import type { MarkdownEditorActions } from "@/components/workspace/markdown-editor";
+import type { AiPart } from "@/lib/ai-export";
+import type { MarkdownEditorActions, RevertPaste } from "@/components/workspace/markdown-editor";
 import { parseWorkspaceBackupFile } from "@/lib/workspace/backup-validation";
 import {
+  downloadBlob,
   getDocumentHeadings,
   getDocumentStats,
   getDocumentTitle,
+  toFileName,
 } from "@/lib/editor-utils";
 import { converterCapabilities } from "@/lib/converters/registry";
 import type { ConversionResult } from "@/lib/converters/types";
@@ -159,6 +163,10 @@ const PdfExportDialog = dynamic(
   () => import("@/components/workspace/pdf-export-dialog").then((module) => module.PdfExportDialog),
   { ssr: false },
 );
+const AiExportDialog = dynamic(
+  () => import("@/components/workspace/ai-export-dialog").then((module) => module.AiExportDialog),
+  { ssr: false },
+);
 const MarkdownPreview = dynamic(
   () => import("@/components/workspace/markdown-preview").then((module) => module.MarkdownPreview),
   { ssr: false, loading: () => <PanelLoading label="Loading preview" /> },
@@ -178,6 +186,8 @@ type ToastNotice = {
   tone?: ToastTone;
   actionLabel?: string;
   actionHref?: string;
+  /** Runs when the action is pressed; the toast closes first. */
+  onAction?: () => void;
   /** Auto-dismiss delay in milliseconds (default 6000). */
   duration?: number;
 };
@@ -293,6 +303,7 @@ export function MarkdownLensApp() {
   const [formatGuideOpen, setFormatGuideOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
+  const [aiExportOpen, setAiExportOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [notice, setNotice] = useState<ToastNotice | null>(null);
   const [applyServiceWorkerUpdate, setApplyServiceWorkerUpdate] = useState<(() => void) | null>(null);
@@ -331,6 +342,16 @@ export function MarkdownLensApp() {
   const [scrollSurfaceVersion, setScrollSurfaceVersion] = useState(0);
   const pasteImagesRef = useRef<(files: File[]) => Promise<string[]>>(async () => []);
   const handlePasteImages = useCallback((files: File[]) => pasteImagesRef.current(files), []);
+  const handlePasteConverted = useCallback((revert: RevertPaste) => {
+    setNotice({
+      message: "Pasted as Markdown.",
+      tone: "success",
+      actionLabel: "Use plain text",
+      onAction: () => {
+        if (!revert()) setNotice({ message: "The pasted text has changed. Use Undo to go back.", tone: "info" });
+      },
+    });
+  }, []);
   const persistActiveDraftRef = useRef<(() => Promise<DocumentRecord | null | undefined>) | null>(null);
   /** A copy just made to keep this tab's edits after a cross-tab conflict; the editor already shows its text. */
   const conflictCopyIdRef = useRef<string | null>(null);
@@ -1046,6 +1067,44 @@ export function MarkdownLensApp() {
     noteSuccessfulExport();
   }
 
+  const closeAiExport = useCallback(() => setAiExportOpen(false), []);
+  /** The open document's unsaved text stands in for its stored copy. */
+  const aiExportSources = useMemo(
+    () =>
+      aiExportOpen
+        ? documents
+            .filter((document) => document.deletedAt === undefined)
+            .map(({ id, title, markdown: stored }) => ({ id, title, markdown: id === activeId ? markdown : stored }))
+        : [],
+    [activeId, aiExportOpen, documents, markdown],
+  );
+
+  async function copyForAi(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      return false;
+    }
+    noteSuccessfulExport();
+    return true;
+  }
+
+  async function downloadForAi(parts: readonly AiPart[]) {
+    if (parts.length === 1) {
+      downloadBlob(new Blob([parts[0].text], { type: "text/markdown;charset=utf-8" }), `${toFileName(parts[0].documentTitle)}-for-ai.md`);
+    } else {
+      const { zipSync, strToU8 } = await import("fflate");
+      const width = String(parts.length).length;
+      const files = Object.fromEntries(
+        parts.map((part, index) => [`${String(index + 1).padStart(width, "0")}-${toFileName(part.documentTitle)}.md`, strToU8(part.text)]),
+      );
+      downloadBlob(new Blob([zipSync(files) as BlobPart], { type: "application/zip" }), `markdown-for-ai-${new Date().toISOString().slice(0, 10)}.zip`);
+    }
+    setAiExportOpen(false);
+    setNotice({ message: parts.length === 1 ? "Downloaded the text for AI." : `Downloaded ${parts.length} parts.`, tone: "success" });
+    noteSuccessfulExport();
+  }
+
   /** Opens the table editor on the table under the cursor, or to insert a new one there. */
   function openTableEditor() {
     const actions = editorActions.current;
@@ -1193,6 +1252,10 @@ export function MarkdownLensApp() {
     if (event.defaultPrevented) return;
     const target = event.target;
     if (!(target instanceof Element) || target.closest("input, textarea, select, [contenteditable='true']")) return;
+    if (editorActions.current?.pasteFormatted(event.clipboardData)) {
+      event.preventDefault();
+      return;
+    }
     const files = clipboardImageFiles(event.clipboardData);
     const text = event.clipboardData.getData("text/plain");
     if (!files.length && !text) return;
@@ -1238,6 +1301,7 @@ export function MarkdownLensApp() {
       case "compare": compareDocuments(); break;
       case "versions": setVersionsOpen(true); break;
       case "export-pdf": setPdfDialogOpen(true); break;
+      case "prepare-ai": setAiExportOpen(true); break;
       case "export-word": openExportMenuAt("Export Word"); break;
       case "export-html": openExportMenuAt("Export HTML"); break;
       case "copy-rich-text": openExportMenuAt("Copy as rich text"); break;
@@ -1312,6 +1376,7 @@ export function MarkdownLensApp() {
       { label: "Show Markdown issues", keywords: "lint problems errors", action: () => setLintOpen(true) },
       { label: "Export Word (.docx)", keywords: "download docx", action: () => void exportDocx() },
       { label: "Print / save as PDF", keywords: "export download", action: () => setPdfDialogOpen(true) },
+      { label: "Prepare for AI", keywords: "llm tokens chatgpt claude gemini prompt context chunk split combine", action: () => setAiExportOpen(true) },
       { label: "Copy as rich text", keywords: "clipboard google docs gmail notion paste", action: copyAsRichText },
       ...(localFiles.supported ? [
         { label: "Open file from disk", action: () => void localFiles.openFiles() },
@@ -1632,7 +1697,7 @@ export function MarkdownLensApp() {
             style={{ gridTemplateColumns: `${splitRatio}fr 7px ${100 - splitRatio}fr` }}
           >
             <WorkspacePanel label="Markdown" icon={FileText} detail="Local source">
-              <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onReady={registerEditor} />
+              <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onPasteConverted={handlePasteConverted} onReady={registerEditor} />
             </WorkspacePanel>
             <button
               type="button"
@@ -1687,7 +1752,7 @@ export function MarkdownLensApp() {
           >
             {mobilePane === "editor" ? (
               <WorkspacePanel label="Markdown" icon={FileText} detail="Local source">
-                <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onReady={registerEditor} />
+                <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onPasteConverted={handlePasteConverted} onReady={registerEditor} />
               </WorkspacePanel>
             ) : (
               <WorkspacePanel label="Preview" icon={Eye} detail="GitHub-style output">
@@ -1861,6 +1926,7 @@ export function MarkdownLensApp() {
                 <MenuAction icon={Clipboard} label="Copy Markdown" onClick={() => void copyMarkdown()} />
                 <MenuAction icon={Download} label="Download .md" onClick={downloadMarkdownExport} />
                 <MenuAction icon={ClipboardType} label="Copy as rich text" detail="Paste formatted text into Docs, Gmail, Notion or Word." onClick={copyAsRichText} />
+                <MenuAction icon={Sparkles} label="Prepare for AI" detail="Clean up, combine or split, with a token estimate." hasPopup="dialog" onClick={() => setAiExportOpen(true)} />
                 <MenuAction icon={FileType} label="Export Word (.docx)" onClick={() => void exportDocx()} />
                 <MenuAction icon={FileDown} label="Export HTML" onClick={exportHtml} />
                 {activeDocument?.assetIds.length ? <MenuAction icon={FileArchive} label="Export Markdown + assets" onClick={() => void exportDocumentBundle()} /> : null}
@@ -1898,6 +1964,7 @@ export function MarkdownLensApp() {
           duration={notice.duration}
           actionLabel={notice.actionLabel}
           actionHref={notice.actionHref}
+          onAction={notice.onAction ? () => { closeNotice(); notice.onAction?.(); } : undefined}
           onResolve={notice.tone === "star" ? markStarPromptResolved : undefined}
           onClose={closeNotice}
         />
@@ -1970,6 +2037,7 @@ export function MarkdownLensApp() {
           />
         </DialogShell>
       ) : null}
+      {aiExportOpen ? <AiExportDialog documents={aiExportSources} activeId={activeId} onCopy={copyForAi} onDownload={(parts) => void downloadForAi(parts)} onClose={closeAiExport} /> : null}
       {pdfDialogOpen ? <PdfExportDialog defaultSettings={readPdfSettings()} onPrint={(settings) => void printPdf(settings)} onClose={closePdfDialog} /> : null}
       {shareLink ? <ShareLinkDialog preview={shareLink} onCopy={() => void copyShareLink()} onClose={() => setShareLink(null)} /> : null}
       {pendingSharedMarkdown !== null ? (

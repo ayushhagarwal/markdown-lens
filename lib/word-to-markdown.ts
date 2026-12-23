@@ -23,11 +23,14 @@ export function convertWordHtmlToMarkdown({
   title,
   dependencies,
   imageCount = 0,
+  escapeDollars = false,
 }: {
   html: string;
   title: string;
   dependencies: HtmlToMarkdownDependencies;
   imageCount?: number;
+  /** Keeps prices such as "$5" from pairing up with the document's `$` math delimiters. */
+  escapeDollars?: boolean;
 }) {
   const normalizedHtml = preprocessWordHtml(html, imageCount);
   const turndown = new dependencies.TurndownService({
@@ -40,7 +43,11 @@ export function convertWordHtmlToMarkdown({
   });
 
   turndown.use(dependencies.gfm);
-  addWordMarkdownRules(turndown);
+  addWordMarkdownRules(turndown, escapeDollars);
+  if (escapeDollars) {
+    const escapeMarkdown = turndown.escape.bind(turndown);
+    turndown.escape = (text) => escapeMarkdown(text).replace(/\$/g, "\\$");
+  }
 
   const markdown = cleanupWordMarkdown(turndown.turndown(normalizedHtml));
   if (markdown.replace(/<!--[\s\S]*?-->/g, "").trim().length === 0) {
@@ -100,7 +107,7 @@ function preprocessWordHtml(html: string, imageCount: number) {
   return output;
 }
 
-function addWordMarkdownRules(turndown: import("turndown")) {
+function addWordMarkdownRules(turndown: import("turndown"), escapeDollars: boolean) {
   turndown.addRule("wordImagePlaceholders", {
     filter(node) {
       return node.nodeName === "P" && node.getAttribute("data-markdown-lens-image") === "true";
@@ -115,7 +122,7 @@ function addWordMarkdownRules(turndown: import("turndown")) {
     filter: ["table"],
     replacement(_content, node) {
       const rows = tableRowsToMarkdown(node);
-      return rows ? `\n\n${rows}\n\n` : "";
+      return rows ? `\n\n${escapeDollars ? rows.replace(/\$/g, "\\$") : rows}\n\n` : "";
     },
   });
 

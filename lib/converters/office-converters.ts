@@ -31,6 +31,7 @@ import {
   type Relationship,
 } from "@/lib/converters/pptx";
 import { copyBytes } from "@/lib/bytes";
+import { formatExcelNumber, numberFormatKind, type NumberKind } from "@/lib/converters/xlsx-format";
 
 const MAX_OFFICE_XML_BYTES = 8 * 1024 * 1024;
 const MAX_EXCEL_ROW = 1_048_576;
@@ -62,12 +63,18 @@ export const spreadsheetConverter: LocalConverter = {
         (entry.name === "xl/workbook.xml" ||
           entry.name === "xl/_rels/workbook.xml.rels" ||
           entry.name === "xl/sharedStrings.xml" ||
+          entry.name === "xl/styles.xml" ||
           entry.name.startsWith("xl/worksheets/")),
     );
     const workbook = parseXml(archive, "xl/workbook.xml")?.workbook;
     const relationships = asArray(parseXml(archive, "xl/_rels/workbook.xml.rels")?.Relationships?.Relationship);
     const relationTargets = new Map(relationships.map((relation) => [relation.Id, relation.Target]));
     const sharedStrings = readSharedStrings(archive);
+    const cellFormat: CellFormat = {
+      sharedStrings,
+      kinds: readCellKinds(archive),
+      date1904: isTrue(workbook?.workbookPr?.date1904),
+    };
     const workbookSheets = asArray(workbook?.sheets?.sheet);
     const hasHiddenSheets = workbookSheets.some((sheet) => sheet.state && sheet.state !== "visible");
     const sheets = workbookSheets.filter(
@@ -107,7 +114,7 @@ export const spreadsheetConverter: LocalConverter = {
         throw new ConverterError("resource-limit", "This worksheet has too many cells to convert safely.");
       }
       assertTableFits(sheetRows, context.limits);
-      const rows = sheetRows.map((row) => rowToValues(row, sharedStrings));
+      const rows = sheetRows.map((row) => rowToValues(row, cellFormat));
       totalRows += rows.length;
       sections.push(
         budget.write(
@@ -338,7 +345,86 @@ function legacySlide(xml: string): ParsedSlide {
   return { title: "", blocks: paragraphs.length ? [{ kind: "text", paragraphs }] : [] };
 }
 
-const epubConverter: LocalConverter = {
+/** Collects the pictures an EPUB shows. Ones that cannot be stored are left out, not fatal. */
+class BookImages {
+  readonly assets: ConversionAsset[] = [];
+  readonly omitted = new Set<string>();
+  private readonly byPath = new Map<string, ConversionAsset>();
+  private readonly usedNames = new Set<string>();
+  private totalBytes = 0;
+
+  constructor(
+    private readonly archive: Record<string, Uint8Array>,
+    private readonly limits: ConversionContext["limits"],
+  ) {}
+
+  /** Markdown for an image in a chapter; empty when the picture was left out. */
+  markdown(chapterPath: string, source: string, altText: string) {
+    const alt = escapeMarkdownText(altText);
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(source)) {
+      if (/^https?:/i.test(source)) return `![${alt}](${source.replace(/[<>()\s]/g, (character) => `%${character.charCodeAt(0).toString(16).padStart(2, "0")}`)})`;
+      this.omitted.add(source.slice(0, 200));
+      return "";
+    }
+    const reference = source.split(/[?#]/, 1)[0];
+    if (!reference) return "";
+    const path = [safeDecode(reference), reference]
+      .map((candidate) => resolveArchivePath(chapterPath, candidate))
+      .find((candidate) => this.archive[candidate]);
+    const asset = path ? this.add(path, altText) : undefined;
+    if (!asset) {
+      this.omitted.add(path ?? reference);
+      return "";
+    }
+    return `![${alt || "Image"}](assets/${asset.name})`;
+  }
+
+  private add(path: string, altText: string) {
+    const existing = this.byPath.get(path);
+    if (existing) return existing;
+    const bytes = this.archive[path];
+    // Only raster types: SVG would be scriptable behind a same-origin blob URL.
+    const mimeType = safeImageMimeTypeFromName(path);
+    if (
+      !mimeType ||
+      this.assets.length >= this.limits.maxAssets ||
+      bytes.byteLength > this.limits.maxAssetBytes ||
+      this.totalBytes + bytes.byteLength > this.limits.maxTotalAssetBytes
+    ) {
+      return undefined;
+    }
+    this.totalBytes += bytes.byteLength;
+    const asset: ConversionAsset = {
+      name: safeAssetFileName(path, this.usedNames),
+      mimeType,
+      blob: new Blob([copyBytes(bytes)], { type: mimeType }),
+      sourceLocation: path,
+      altText: altText || "Image extracted from book",
+    };
+    this.byPath.set(path, asset);
+    this.assets.push(asset);
+    return asset;
+  }
+}
+
+function safeDecode(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** Covers are often an SVG wrapper around one picture; keep the picture. */
+export function unwrapSvgImages(html: string) {
+  // Stopping at "<" keeps this linear when many tags are never closed.
+  return html.replace(/<(?:svg:)?image\b([^<>]*)>/gi, (match, attributes: string) => {
+    const source = /(?:xlink:)?href=(["'])(.*?)\1/i.exec(attributes)?.[2];
+    return source ? `<img src="${source.replace(/"/g, "&quot;")}" alt="">` : match;
+  });
+}
+
+export const epubConverter: LocalConverter = {
   id: "epub",
   label: "EPUB book",
   extensions: ["epub"],
@@ -353,10 +439,11 @@ const epubConverter: LocalConverter = {
     const opfPath = container?.container?.rootfiles?.rootfile?.["full-path"];
     if (!opfPath || !archive[opfPath]) throw new ConverterError("invalid", "This EPUB has no readable package manifest.");
     const packageDocument = parseXml(archive, opfPath)?.package;
-    const title = collectText(packageDocument?.metadata?.["dc:title"]).join(" ").trim() || titleFromFile(file);
+    const title = asArray(packageDocument?.metadata?.["dc:title"]).map(textOf).join(" ").trim() || titleFromFile(file);
     const manifest = new Map(asArray(packageDocument?.manifest?.item).map((item) => [item.id, item.href]));
     const spine = asArray(packageDocument?.spine?.itemref);
     const budget = createPartBudget(context, "EPUB");
+    const images = new BookImages(archive, context.limits);
     const sections: string[] = [];
     for (let index = 0; index < spine.length; index += 1) {
       throwIfAborted(context.signal);
@@ -374,7 +461,9 @@ const epubConverter: LocalConverter = {
         throw new ConverterError("resource-limit", `EPUB chapter “${contentPath}” is too large.`);
       }
       budget.read(archive[contentPath]);
-      const markdown = await htmlToMarkdown(strFromU8(archive[contentPath]));
+      const markdown = await htmlToMarkdown(unwrapSvgImages(strFromU8(archive[contentPath])), {
+        image: (source, altText) => images.markdown(contentPath, source, altText),
+      });
       if (markdown) sections.push(budget.write(markdown));
     }
     assertNonEmpty(sections.join(""), "EPUB");
@@ -385,7 +474,11 @@ const epubConverter: LocalConverter = {
       detectedFormat: "epub",
       title,
       markdown,
-      statistics: { chapters: sections.length },
+      assets: images.assets,
+      warnings: images.omitted.size
+        ? [`${images.omitted.size} image${images.omitted.size === 1 ? " was" : "s were"} left out because ${images.omitted.size === 1 ? "it is" : "they are"} missing, too large or an unsupported type such as SVG.`]
+        : [],
+      statistics: { chapters: sections.length, images: images.assets.length },
     });
   },
 };
@@ -423,27 +516,62 @@ function asArray<T>(value: T | T[] | undefined | null): T[] {
 
 function readSharedStrings(archive: Record<string, Uint8Array>) {
   const strings = parseXml(archive, "xl/sharedStrings.xml")?.sst?.si;
-  return asArray(strings).map((value) => collectText(value).join(""));
+  return asArray(strings).map(richText);
 }
 
-function collectText(value: unknown): string[] {
-  if (typeof value === "string" || typeof value === "number") return [String(value)];
-  if (Array.isArray(value)) return value.flatMap(collectText);
-  if (!value || typeof value !== "object") return [];
-  return Object.entries(value as Record<string, unknown>).flatMap(([key, nested]) =>
-    key === "t" || key.endsWith(":t") ? collectText(nested) : collectText(nested),
-  );
+/** Text of a string item: plain, or split into formatted runs. Phonetic guides are left out. */
+function richText(item: unknown): string {
+  if (!item || typeof item !== "object") return textOf(item);
+  const { t, r } = item as { t?: unknown; r?: unknown };
+  return [...asArray(t), ...asArray(r).map((run) => (run as { t?: unknown })?.t)].map(textOf).join("");
 }
 
-function rowToValues(row: Record<string, unknown>, sharedStrings: string[]) {
+/** Text of a parsed element, without its attributes. */
+function textOf(value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "object") return textOf((value as Record<string, unknown>)["#text"]);
+  return String(value);
+}
+
+type CellFormat = { sharedStrings: string[]; kinds: NumberKind[]; date1904: boolean };
+
+/** How each cell style displays its numbers, by style index. */
+function readCellKinds(archive: Record<string, Uint8Array>): NumberKind[] {
+  const styles = parseXml(archive, "xl/styles.xml")?.styleSheet;
+  const codes = new Map(asArray(styles?.numFmts?.numFmt).map((format) => [format.numFmtId, format.formatCode]));
+  return asArray(styles?.cellXfs?.xf).map((style) => numberFormatKind(Number(style.numFmtId ?? 0), codes.get(style.numFmtId)));
+}
+
+function isTrue(value: unknown) {
+  return value === "1" || value === "true";
+}
+
+function cellValue(cell: Record<string, unknown>, { sharedStrings, kinds, date1904 }: CellFormat) {
+  if (cell.t === "inlineStr") return richText(cell.is);
+  const raw = textOf(cell.v);
+  switch (cell.t) {
+    case "s":
+      return sharedStrings[Number(raw)] ?? "";
+    case "b":
+      return raw === "" ? "" : isTrue(raw.trim()) ? "TRUE" : "FALSE";
+    case "str":
+    case "e":
+      return raw;
+    case "d":
+      return raw.replace(/T00:00(?::00(?:\.0+)?)?Z?$/, "").replace("T", " ");
+    default:
+      return formatExcelNumber(raw, kinds[Number(cell.s ?? 0)] ?? "number", date1904);
+  }
+}
+
+function rowToValues(row: Record<string, unknown>, format: CellFormat) {
   const cells = asArray(row?.c as Record<string, unknown> | Record<string, unknown>[]);
   const values: string[] = [];
   for (const cell of cells) {
     const reference = String(cell.r ?? "A1");
     const { column } = parseCellReference(reference);
     while (values.length < column) values.push("");
-    const raw = cell.t === "inlineStr" ? collectText(cell.is).join("") : collectText(cell.v).join("");
-    values[column] = cell.t === "s" ? sharedStrings[Number(raw)] ?? "" : raw;
+    values[column] = cellValue(cell, format);
   }
   return values;
 }

@@ -112,7 +112,7 @@ const wordConverter: LocalConverter = {
         ...result.warnings,
         ...(result.imageCount ? [`${result.imageCount} embedded image${result.imageCount === 1 ? " was" : "s were"} extracted as local document assets.`] : []),
       ],
-      statistics: { images: result.imageCount },
+      statistics: { images: result.imageCount, ...(result.equationCount ? { equations: result.equationCount } : {}) },
     });
   },
 };

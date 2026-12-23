@@ -649,9 +649,18 @@ test("find and replace reports match position and honors search options", async 
   await expect(page.getByText("1 of 1 matches", { exact: true })).toBeVisible();
 
   await page.getByRole("textbox", { name: "Replace" }).pressSequentially("gamma");
+  // CodeMirror clears an announcement after 200 ms, so record them from before the click.
+  const announcements = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) for (const node of record.addedNodes) seen.push(node.textContent ?? "");
+    });
+    for (const region of document.querySelectorAll(".cm-announced")) observer.observe(region, { childList: true });
+    return seen;
+  });
   await page.getByRole("button", { name: "replace all", exact: true }).click();
   await expect(editor).toContainText("Alpha gamma alphabet");
-  await expect(page.getByText("replaced 1 matches.", { exact: true })).toBeVisible();
+  await expect.poll(() => announcements.jsonValue()).toContain("replaced 1 matches.");
 });
 
 test("share links require explicit consent and preserve existing local drafts", async ({ page }) => {
@@ -919,4 +928,74 @@ test("PDF and HTML exports use the preview on screen after an import", async ({ 
   expect(printed.body).not.toMatch(/<(?:style|script|foreignObject)/i);
   expect(printed.fonts).toContain("KaTeX_Math");
   expect(printed.tableOverflow).toBeLessThanOrEqual(1);
+});
+
+test("pastes formatted content as Markdown, with a way back to plain text", async ({ page }) => {
+  await page.goto("/editor");
+  await page.getByRole("button", { name: "New document" }).first().click();
+  const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
+  await expect(editor).not.toContainText("Welcome to Markdown Lens");
+  await editor.click();
+  const paste = (flavours: Record<string, string>) =>
+    editor.evaluate((element, data) => {
+      const clipboardData = new DataTransfer();
+      for (const [type, value] of Object.entries(data)) clipboardData.setData(type, value);
+      element.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, flavours);
+  const lines = async () => (await editor.locator(".cm-line").allTextContents()).join("\n").trim();
+  const table = {
+    "text/html": "<table><tr><td>Name</td><td>Total</td></tr><tr><td>Ana</td><td>3</td></tr></table>",
+    "text/plain": "Name\tTotal\nAna\t3",
+  };
+
+  await paste(table);
+  await expect.poll(lines).toBe("| Name | Total |\n| --- | --- |\n| Ana | 3 |");
+  await page.getByRole("button", { name: "Use plain text" }).click();
+  await expect.poll(lines).toBe("Name\tTotal\nAna\t3");
+
+  await editor.fill("");
+  await paste(table);
+  await expect.poll(lines).toContain("| --- | --- |");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(lines).toBe("Name\tTotal\nAna\t3");
+
+  await editor.fill("```\n\n```");
+  await editor.locator(".cm-line").nth(1).click();
+  await paste({ "text/html": "<h2>Title</h2>", "text/plain": "Title" });
+  await expect.poll(lines).toBe("```\nTitle\n```");
+});
+
+test("prepares a document for AI with clean-up, a token estimate and parts @a11y", async ({ page }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/editor");
+  await page.getByRole("button", { name: "New document" }).first().click();
+  const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
+  await expect(editor).not.toContainText("Welcome to Markdown Lens");
+  const section = (name: string) => `## ${name}\n\n${"Plain words for the reader. ".repeat(260)}`;
+  await editor.fill(`<!-- Page 1 -->\n\n# Field guide\n\n![Sales chart](assets/a.png)\n\n${section("One")}\n\n${section("Two")}`);
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("menuitem", { name: /Prepare for AI/ }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Prepare for AI" });
+  await expect(dialog.getByRole("status")).toContainText(/About [\d,]+ tokens/);
+  await dialog.getByRole("button", { name: "Copy text" }).click();
+  await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
+  const whole = await page.evaluate(() => navigator.clipboard.readText());
+  expect(whole).toContain("# Field guide\n\n[Image: Sales chart]\n\n## One");
+  expect(whole).not.toContain("Page 1");
+
+  await dialog.getByLabel("Split into parts").selectOption({ label: "Up to about 2,000 tokens each" });
+  await expect(dialog.getByRole("status")).toContainText("in 2 parts");
+  await expect(dialog.getByRole("button", { name: "Download parts (.zip)" })).toBeEnabled();
+  // The button fades to its new color; contrast is only meaningful once it settles.
+  await dialog.evaluate((element) => Promise.allSettled(element.getAnimations({ subtree: true }).map((animation) => animation.finished)));
+  const accessibility = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+  expect(accessibility.violations).toEqual([]);
+  await dialog.getByRole("button", { name: "Copy part 2" }).click();
+  await expect(dialog.getByRole("button", { name: "Copied part 2" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^\[Part 2 of 2: .*\]\n\n## Two/);
+
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download parts (.zip)" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^markdown-for-ai-.*\.zip$/);
 });
