@@ -34,7 +34,7 @@ export const siteConfig = {
     "Upload PDFs and Word .docx files",
     "Convert PowerPoint .pptx and Excel .xlsx locally",
     "Convert HTML, CSV, TSV, JSON, XML, EPUB, and safe ZIP archives locally",
-    "Import images with optional local English OCR",
+    "Import images with optional local OCR in 10 languages",
     "Convert text-based PDFs to Markdown locally",
     "Convert Word .docx files to Markdown locally",
     "Export Markdown as a Word .docx with heading styles, numbered lists, and tables",

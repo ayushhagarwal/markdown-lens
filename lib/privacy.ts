@@ -6,7 +6,7 @@ export const privacySections = [
     heading: "Your documents stay on your device",
     body: [
       "Markdown Lens converts PDF, Word, PowerPoint, Excel, HTML, CSV, JSON, XML, EPUB, ZIP, and image files inside your browser. The file contents are not sent to a Markdown Lens server, and there is no server-side conversion.",
-      "Optional OCR for images runs in your browser too. The OCR engine and English language data are downloaded from this website, and the image itself is never sent anywhere.",
+      "Optional OCR for images and scanned PDFs runs in your browser too. The OCR engine and the data for the language you choose are downloaded from this website, and the file itself is never sent anywhere.",
     ],
   },
   {

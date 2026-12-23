@@ -278,14 +278,14 @@ test("supported formats uses cards on small screens and a table from md up", asy
     await expect(cards).toBeVisible();
     await expect(table).toBeHidden();
     await expect(cards.getByRole("link", { name: "PDF" })).toHaveAttribute("href", "/pdf-to-markdown");
-    await expect(cards).toContainText("Scans use optional local English OCR; complex layout needs review.");
+    await expect(cards).toContainText("Scans use optional local OCR in 10 languages; complex layout needs review.");
     return;
   }
 
   await expect(table).toBeVisible();
   await expect(cards).toBeHidden();
   await expect(table.getByRole("link", { name: "PDF" })).toHaveAttribute("href", "/pdf-to-markdown");
-  await expect(table).toContainText("Scans use optional local English OCR; complex layout needs review.");
+  await expect(table).toContainText("Scans use optional local OCR in 10 languages; complex layout needs review.");
 });
 
 test("format landing FAQs show an open/close affordance", async ({ page }) => {

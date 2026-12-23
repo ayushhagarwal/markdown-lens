@@ -1,6 +1,7 @@
 import type { LocalConverter } from "@/lib/converters/types";
 import { ConverterError } from "@/lib/converters/error";
 import { assertFileAllowed, baseResult, matchesFile } from "@/lib/converters/helpers";
+import { ocrLanguageLabel } from "@/lib/ocr-languages";
 
 const pdfConverter: LocalConverter = {
   id: "pdf",
@@ -13,12 +14,13 @@ const pdfConverter: LocalConverter = {
   async convert(file, options, context) {
     assertFileAllowed(file, context);
     const { importPdfAsMarkdown, PdfImportError, formatPageList, LOW_OCR_CONFIDENCE } = await import("@/lib/pdf-import");
+    const language = ocrLanguageLabel(options.ocrLanguage);
     try {
       const result = await importPdfAsMarkdown(
         file,
         ({ currentPage, totalPages, ocrPercent, loadingOcr }) => {
           if (loadingOcr) {
-            context.onProgress({ stage: "ocr", message: "Loading local English OCR…" });
+            context.onProgress({ stage: "ocr", message: `Loading local ${language} OCR…` });
           } else if (ocrPercent !== undefined) {
             context.onProgress({
               stage: "ocr",
@@ -37,7 +39,7 @@ const pdfConverter: LocalConverter = {
         },
         context.limits,
         context.signal,
-        { ocr: options.ocr },
+        { ocr: options.ocr, ocrLanguage: options.ocrLanguage },
       );
       const warnings: string[] = [];
       if (result.tables > 0) {
@@ -48,18 +50,19 @@ const pdfConverter: LocalConverter = {
       const lowConfidence = result.ocrPages.filter((page) => page.confidence < LOW_OCR_CONFIDENCE);
       if (lowConfidence.length > 0) {
         warnings.push(
-          `${formatPageList(lowConfidence.map((page) => page.pageNumber))} had low OCR confidence (below ${LOW_OCR_CONFIDENCE}%). Check names, numbers and tables against the original.`,
+          `${formatPageList(lowConfidence.map((page) => page.pageNumber))} had low OCR confidence (below ${LOW_OCR_CONFIDENCE}%). Check names, numbers and tables against the original. If the text is not in ${language}, open the PDF again and choose its language.`,
         );
       }
       if (result.unreadPages.length > 0) {
         warnings.push(
           options.ocr
-            ? `OCR found no readable English text on ${formatPageList(result.unreadPages).toLowerCase()}.`
+            ? `OCR found no readable ${language} text on ${formatPageList(result.unreadPages).toLowerCase()}.`
             : `${formatPageList(result.unreadPages)} ${result.unreadPages.length === 1 ? "is a scanned image" : "are scanned images"} and ${result.unreadPages.length === 1 ? "was" : "were"} left empty. Open the PDF again and choose Run OCR to read ${result.unreadPages.length === 1 ? "it" : "them"}.`,
         );
       }
       const statistics: Record<string, number | string> = { pages: result.pageCount, tables: result.tables };
       if (result.ocrPages.length > 0) {
+        statistics.ocrLanguage = language;
         statistics.ocrPages = result.ocrPages.length;
         statistics.ocrConfidence = `${Math.round(
           result.ocrPages.reduce((total, page) => total + page.confidence, 0) / result.ocrPages.length,

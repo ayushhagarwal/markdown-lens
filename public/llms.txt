@@ -12,7 +12,7 @@
 - [JSON to Markdown Converter](https://markdownlens.ayushdev.com/json-to-markdown): Pretty-print JSON locally as fenced Markdown.
 - [XML to Markdown Converter](https://markdownlens.ayushdev.com/xml-to-markdown): Validate and pretty-print XML locally as fenced Markdown.
 - [EPUB to Markdown Converter](https://markdownlens.ayushdev.com/epub-to-markdown): Convert unprotected EPUB chapters into one Markdown document.
-- [Image to Markdown](https://markdownlens.ayushdev.com/image-to-markdown): Import images with optional local English OCR.
+- [Image to Markdown](https://markdownlens.ayushdev.com/image-to-markdown): Import images with optional local OCR in 10 languages.
 - [ZIP to Markdown Importer](https://markdownlens.ayushdev.com/zip-to-markdown): Convert supported files inside a local ZIP archive.
 - [Markdown to Word Converter](https://markdownlens.ayushdev.com/markdown-to-word): Export Markdown as a Word .docx locally, with heading styles, numbered lists, tables, and embedded images; compares Pandoc and Google Docs.
 - [Markdown to PDF Converter](https://markdownlens.ayushdev.com/markdown-to-pdf): Save Markdown as a PDF through the browser's print dialog, with paper size, margin, font, and page-number settings, measured export results, and a comparison with Pandoc, md-to-pdf, and the VS Code Markdown PDF extension.
@@ -36,5 +36,5 @@ Every page above is also available as plain Markdown: add `.md` to the path (for
 - Multi-document autosave and local assets use IndexedDB.
 - Document content is not uploaded to a Markdown Lens backend.
 - Text-based PDF and Word .docx files up to 100 MB can be converted to editable Markdown.
-- Optional English image OCR runs locally. Scanned PDFs still need a dedicated OCR workflow, and legacy DOC/PPT/XLS files must be exported to modern formats.
+- Optional OCR for images and scanned PDFs runs locally, in English, Chinese (Simplified), French, German, Hindi, Italian, Japanese, Korean, Portuguese, and Spanish. Legacy DOC/PPT/XLS files must be exported to modern formats.
 - Supports GitHub-flavored Markdown, Mermaid, KaTeX math, and syntax-highlighted code.

@@ -1,3 +1,4 @@
+import { isUnspacedPair } from "@/lib/cjk-text";
 import { escapeMarkdownText, escapeTableCell, fencedCodeBlock } from "@/lib/converters/helpers";
 
 export type PdfTextSpan = {
@@ -492,7 +493,8 @@ function joinSpans(spans: PdfTextSpan[]) {
       const averageCharacterWidth =
         previous.text.length > 0 ? previous.width / previous.text.length : previous.fontSize * 0.5;
       const needsSpace =
-        gap > Math.max(1, averageCharacterWidth * 0.3) &&
+        // Chinese and Japanese characters are often set or recognized slightly apart.
+        gap > (isUnspacedPair(output, text) ? previous.fontSize * 0.9 : Math.max(1, averageCharacterWidth * 0.3)) &&
         !/[\s([{/"'-]$/.test(output) &&
         !/^[,.;:!?%)}\]/]/.test(text);
       if (needsSpace) output += " ";
@@ -512,7 +514,7 @@ function joinParagraphLines(lines: PdfLine[]) {
     if (output.endsWith("-") && /^[a-z]/.test(line.text)) {
       return output.slice(0, -1) + text;
     }
-    return `${output} ${text}`;
+    return isUnspacedPair(output, text) ? output + text : `${output} ${text}`;
   }, "");
 }
 

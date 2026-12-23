@@ -13,6 +13,8 @@ import {
   titleFromFile,
 } from "@/lib/converters/helpers";
 import { formatBytes } from "@/lib/bytes";
+import { removeOcrCharacterSpaces } from "@/lib/cjk-text";
+import { ocrLanguageLabel } from "@/lib/ocr-languages";
 import { createOcrWorker } from "@/lib/ocr-worker";
 
 const MAX_IMAGE_HEADER_BYTES = 64 * 1024;
@@ -36,9 +38,10 @@ export const imageConverter: LocalConverter = {
     if (!mimeType) throw new ConverterError("unsupported", "This image type is not supported.");
     const dimensions = await imageDimensions(file, context.limits);
     const title = titleFromFile(file);
+    const language = ocrLanguageLabel(options.ocrLanguage);
     let extractedText = "";
     if (options.ocr) {
-      context.onProgress({ stage: "ocr", message: `Loading local English OCR for “${file.name}”…` });
+      context.onProgress({ stage: "ocr", message: `Loading local ${language} OCR for “${file.name}”…` });
       const worker = await createOcrWorker((percent) => {
         context.onProgress({
           stage: "ocr",
@@ -46,10 +49,14 @@ export const imageConverter: LocalConverter = {
           total: 100,
           message: `Recognizing text locally… ${percent}%`,
         });
-      });
+      }, options.ocrLanguage);
       try {
+        // Without this, Tesseract puts a space between the pieces of each word in these scripts.
+        if (["kor", "jpn", "chi_sim"].includes(options.ocrLanguage ?? "")) {
+          await worker.setParameters({ preserve_interword_spaces: "1" });
+        }
         const result = await worker.recognize(file);
-        extractedText = result.data.text.trim();
+        extractedText = removeOcrCharacterSpaces(result.data.text.trim());
         if (extractedText.length > context.limits.maxGeneratedMarkdownChars) {
           throw new ConverterError("resource-limit", "OCR produced too much text to open safely.");
         }
@@ -84,8 +91,8 @@ export const imageConverter: LocalConverter = {
           sourceLocation: file.name,
         },
       ],
-      warnings: options.ocr && !extractedText ? ["OCR did not find readable English text in this image."] : [],
-      statistics: { width: dimensions.width, height: dimensions.height },
+      warnings: options.ocr && !extractedText ? [`OCR did not find readable ${language} text in this image.`] : [],
+      statistics: { width: dimensions.width, height: dimensions.height, ...(options.ocr ? { ocrLanguage: language } : {}) },
       usedOcr: Boolean(options.ocr),
     });
   },

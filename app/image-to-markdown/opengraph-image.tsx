@@ -7,7 +7,7 @@ export const contentType = "image/png";
 export default function Image() {
   return renderOgImage({
     headline: "Image to Markdown",
-    subhead: "Embed PNG, JPG, WebP, or BMP images in Markdown and extract English text with on-device OCR.",
+    subhead: "Embed PNG, JPG, WebP, or BMP images in Markdown and extract their text with on-device OCR in 10 languages.",
     chips: ["PNG · JPG · WebP", "Local OCR", "Image bundle"],
   });
 }

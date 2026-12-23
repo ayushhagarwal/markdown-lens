@@ -37,10 +37,10 @@ Markdown Lens exists to provide a simple, polished, browser-first Markdown viewe
 - Light and dark mode with local preference persistence
 - Local draft autosave using browser `IndexedDB`
 - Simple upload flow for Markdown, text-based PDFs, and Word `.docx` files
-- Local PDF-to-Markdown import, with tables rebuilt from aligned columns and optional local English OCR for scanned pages
+- Local PDF-to-Markdown import, with tables rebuilt from aligned columns and optional local OCR for scanned pages
 - Local Word-to-Markdown import for `.docx` files
 - Local PowerPoint `.pptx`, Excel `.xlsx`, HTML, CSV/TSV, JSON, XML, EPUB, image, and bounded ZIP import
-- Optional local English OCR for PNG, JPEG, WebP, and BMP images
+- Optional local OCR for PNG, JPEG, WebP, and BMP images
 - Batch convert many files or a whole folder into one ZIP of Markdown, keeping the folder structure, each document's images, optional front matter and Obsidian-style links
 - Multi-document IndexedDB workspace with search, duplicate, trash, restore, backup, autosave, and export of every document as a Markdown ZIP
 - CodeMirror editor with line numbers, find/replace, command palette, resizable split view, and document outline
@@ -97,7 +97,7 @@ Because drafts are stored by the browser, anyone with access to your device or b
 
 ### PDF and Word import limitations
 
-Markdown Lens reads extractable text from every page of PDFs up to 100 MB. It infers common headings, paragraphs, lists, links, and code-like blocks, but PDF is a presentation format rather than a structured document format. Scanned PDFs still require a dedicated OCR workflow, and complex columns, diagrams, and visual table structure should be reviewed.
+Markdown Lens reads extractable text from every page of PDFs up to 100 MB. It infers common headings, paragraphs, lists, links, and code-like blocks, but PDF is a presentation format rather than a structured document format. Scanned pages can be read with optional local OCR in English, Chinese (Simplified), French, German, Hindi, Italian, Japanese, Korean, Portuguese, and Spanish. Complex columns, diagrams, and visual table structure should be reviewed.
 
 Markdown Lens also converts `.docx` Word documents up to 100 MB into editable GitHub-flavored Markdown. It preserves common headings, paragraphs, lists, tables, links, emphasis, strikethrough, superscript/subscript, footnote references, code-like blocks, and embedded images as local assets. Legacy `.doc` files are not converted in-browser; save or export them as `.docx` first.
 
@@ -170,7 +170,7 @@ public/
 
 - Expand scanned-document OCR using the local worker pipeline
 - Improve conservative PDF table and multi-column reconstruction
-- Add more OCR language packs as optional same-origin assets
+- Add more OCR languages: add the `@tesseract.js-data` package and an entry in `lib/ocr-languages.ts`
 - Extract the converter registry into a reusable package for future CLI and MCP surfaces
 
 ## Contributing

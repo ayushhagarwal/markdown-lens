@@ -17,7 +17,7 @@ function useDialogFocus(onClose: () => void) {
     const dialog = dialogRef.current;
     if (!dialog) return;
     const previousFocus = document.activeElement as HTMLElement | null;
-    const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])"));
+    const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])"));
     requestAnimationFrame(() => focusable()[0]?.focus());
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {

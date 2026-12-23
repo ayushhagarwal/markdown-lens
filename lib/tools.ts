@@ -73,7 +73,7 @@ export const tools: Tool[] = [
   { id: "csv", stage: "bring-in", kind: "import", name: "CSV or TSV to table", description: "Spreadsheet exports as Markdown tables.", icon: "table", accept: ".csv,.tsv", learnMore: "/csv-to-markdown" },
   { id: "json", stage: "bring-in", kind: "import", name: "JSON to Markdown", description: "Data in a fenced, highlighted block.", icon: "braces", accept: ".json", learnMore: "/json-to-markdown" },
   { id: "xml", stage: "bring-in", kind: "import", name: "XML to Markdown", description: "Feeds and configs in a fenced block.", icon: "code", accept: ".xml", learnMore: "/xml-to-markdown" },
-  { id: "image", stage: "bring-in", kind: "import", name: "Image to Markdown", description: "Embed an image, or read its English text with OCR.", icon: "image", accept: ".png,.jpg,.jpeg,.webp,.bmp", learnMore: "/image-to-markdown", keywords: "ocr screenshot photo" },
+  { id: "image", stage: "bring-in", kind: "import", name: "Image to Markdown", description: "Embed an image, or read its text with OCR in 10 languages.", icon: "image", accept: ".png,.jpg,.jpeg,.webp,.bmp", learnMore: "/image-to-markdown", keywords: "ocr screenshot photo" },
   { id: "zip", stage: "bring-in", kind: "import", name: "ZIP of documents", description: "Every supported file inside, converted at once.", icon: "archive", accept: ".zip", learnMore: "/zip-to-markdown" },
   { id: "batch", stage: "bring-in", kind: "editor", tool: "batch", name: "Batch convert to ZIP", description: "Convert many files or a whole folder, and download the Markdown as one ZIP.", icon: "batch", keywords: "bulk folder many multiple migrate obsidian docusaurus" },
 

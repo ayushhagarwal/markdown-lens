@@ -83,3 +83,17 @@ test("describes scanned pages in plain words", () => {
   assert.equal(scannedPageSummary([1, 2, 3], 3), "All 3 pages of this PDF are scanned images with no text layer.");
   assert.equal(scannedPageSummary([2, 3], 5), "Pages 2 and 3 are scanned images with no text layer.");
 });
+
+test("joins word pieces that the OCR line text does not separate", () => {
+  const { spans, words } = ocrLinesToSpans(
+    [{
+      text: "이 제품은 서울",
+      words: [word("이", 0, 30), word("제", 42, 72), word("품", 80, 110), word("은", 118, 148), word("서울", 162, 222)],
+      bbox: { x0: 0, y0: 100, x1: 222, y1: 140 },
+    }],
+    1,
+    800,
+  );
+  assert.deepEqual(spans.map((span) => [span.text, span.x, span.width]), [["이", 0, 30], ["제품은", 42, 106], ["서울", 162, 60]]);
+  assert.equal(words, 5);
+});

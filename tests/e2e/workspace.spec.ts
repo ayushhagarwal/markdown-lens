@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { readFile } from "node:fs/promises";
-import { createScannedPdf } from "../fixtures/scanned-pdf";
+import { createScannedPdf, scannedGermanHtml } from "../fixtures/scanned-pdf";
 
 /**
  * Replaces the editor's whole text and checks it took. On the mobile project
@@ -145,7 +145,11 @@ test("image imports use an accessible OCR confirmation dialog", async ({ page })
   const dialog = page.getByRole("alertdialog", { name: "Run local OCR?" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("scan.png");
-  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  const language = dialog.getByLabel("Language in the document");
+  await expect(language).toBeFocused();
+  await expect(language).toHaveValue("eng");
+  await language.selectOption("deu");
+  await expect(language).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
@@ -182,6 +186,33 @@ test("scanned PDFs are read with local OCR after asking", async ({ page }, testI
   const report = page.getByRole("dialog", { name: "Conversion report" });
   await expect(report).toContainText("Used locally");
   await expect(report).toContainText("OCR pages");
+});
+
+test("scans in other languages are read with the chosen OCR language, which is remembered", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "OCR is the same on every screen size; one run is enough");
+  test.setTimeout(120_000);
+  const pdf = await createScannedPdf(page, scannedGermanHtml);
+  await page.goto("/editor");
+  const fileInput = page.getByLabel("Open or convert local documents");
+  const scan = { name: "pruefung.pdf", mimeType: "application/pdf", buffer: pdf };
+  const dialog = page.getByRole("alertdialog", { name: "Run local OCR?" });
+  const language = dialog.getByLabel("Language in the document");
+
+  // A language file that does not load fails the import instead of hanging.
+  await page.context().route("**/tessdata/deu.traineddata.gz", (route) => route.abort());
+  await fileInput.setInputFiles(scan);
+  await language.selectOption("deu");
+  await dialog.getByRole("button", { name: "Run OCR" }).click();
+  await expect(page.getByText("The German OCR files could not be loaded.").first()).toBeVisible({ timeout: 30_000 });
+  await page.context().unroute("**/tessdata/deu.traineddata.gz");
+
+  await fileInput.setInputFiles(scan);
+  await expect(language).toHaveValue("deu");
+  await dialog.getByRole("button", { name: "Run OCR" }).click();
+  const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
+  // Only the paragraph: the heading's "Ö" is read as "O" with some system fonts.
+  await expect(editor).toContainText("Die Maße sind größer", { timeout: 60_000 });
+  await expect(editor).toContainText("nächsten Übergabe");
 });
 
 test("batch convert packs many files into one Markdown ZIP", async ({ page }, testInfo) => {
