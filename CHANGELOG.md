@@ -2,7 +2,9 @@
 
 All notable Markdown Lens changes are documented here.
 
-## Unreleased
+## v2.4.0 - 2026-12-23
+
+Jupyter notebook conversion and OCR in 10 languages.
 
 ### Added
 
