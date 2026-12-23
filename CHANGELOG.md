@@ -2,15 +2,19 @@
 
 All notable Markdown Lens changes are documented here.
 
-## Unreleased
+## v2.3.0 - 2026-12-23
+
+Batch conversion, smart paste and Prepare for AI, with more complete PowerPoint, Word, Excel and EPUB conversion.
 
 ### Added
 
 - Batch convert to ZIP: convert many files or a whole folder at once and download the Markdown as one ZIP that keeps the folder structure. Each document's images go in its own `assets/` folder, image links can be standard Markdown or Obsidian embeds, front matter (title, source file, date) is optional, and `conversion-report.md` lists warnings and files that were not converted. OCR for scans is a single opt-in for the whole batch. The results can also be added to Documents.
 - Export all as Markdown: every document in the workspace as a `.md` file, with its images, in one ZIP. In the Export menu, the command palette and the tools list.
+- PowerPoint tables, charts and image descriptions are converted where they sit on each slide, in presentation order. Decks of about 25 slides or more, which could be refused, now open.
 - Word equations are converted to LaTeX, as `$` inline math or `$$` blocks. They used to disappear from the result.
 - Smart paste: formatted text pasted from web pages, Google Docs, Word, Excel or Sheets arrives as Markdown, with headings, lists, tables, links and code kept. "Use plain text" or Undo goes back, `⌘/Ctrl ⇧ V` pastes plain text, and pasting inside a code block never converts.
 - Prepare for AI: turn one or more documents into text for an AI assistant. Images, page markers and link addresses can be left out, long documents split at headings into parts that say where they belong, and a token estimate updates as you choose. Nothing is sent anywhere.
+- A "Bug or feature request" button in the editor opens an email to support.
 
 ### Changed
 
@@ -22,18 +26,17 @@ All notable Markdown Lens changes are documented here.
 - Excel cells with rich text or preserved spaces no longer pick up formatting attributes, and phonetic guides are left out.
 - CSV, HTML, XML, JSON and text files that are not UTF-8 are read in their declared or detected encoding, with a warning when it was detected.
 - EPUB images are kept as document assets. Images that cannot be stored are reported instead of leaving broken links.
-
-### Fixed
-
 - Returning visitors and installed apps are offered the new editor after every release. The offline cache version had not changed since v2.0.0, so they could stay on an old editor.
 - Documents with a very long title or conversion warning no longer disappear from the workspace. Ones that were hidden earlier come back the next time the editor opens.
 - A workspace backup that has to leave out a very large document, or that is too big to be restored, now says so.
 - A malformed HTML file, a nearly empty but very wide Excel sheet, or an Excel or EPUB file that repeats one part many times no longer freezes the page. Conversion stops with a message.
+- The "Saving…" status no longer sticks when an edit is undone before it is saved.
 
 ### Security
 
 - Image names from a restored backup can no longer place files outside the image folder of an exported ZIP.
 - The site's content security policy blocks inline event handlers such as `onerror`.
+- `cross-spawn`, a development dependency, is pinned to a version without its Windows injection advisories.
 
 ### Tests
 
