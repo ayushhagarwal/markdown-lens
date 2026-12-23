@@ -79,6 +79,7 @@ web_modules/
 out
 public/tessdata/
 public/tesseract/
+public/sw.js
 
 # Nuxt.js build / generate output
 .nuxt

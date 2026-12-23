@@ -1,9 +1,13 @@
 import { describe, expect, test, vi } from "vitest";
 import {
+  fitDocumentLimits,
   MAX_WORKSPACE_BACKUP_DOCUMENTS,
   MAX_WORKSPACE_BACKUP_FILE_BYTES,
   parseWorkspaceBackupFile,
+  validateDocumentRecord,
+  validateStoredDocumentRecord,
   validateWorkspaceBackup,
+  workspaceBackupWarning,
 } from "@/lib/workspace/backup-validation";
 import { createDocumentRecord } from "@/lib/workspace/types";
 
@@ -41,6 +45,20 @@ describe("workspace backup validation", () => {
     });
     expect(result.decodedAssetBytes).toBe(5);
     expect(result.backup.documents[0].assetIds).toEqual(["asset-valid"]);
+  });
+
+  test("shortens long details to fit a backup without touching the text or accepting a wrong shape", () => {
+    const document = createDocumentRecord({
+      title: `${"t".repeat(510)}😀😀`,
+      markdown: "text",
+      source: { name: "n".repeat(3_000), mimeType: "", size: 1 },
+    });
+    expect(() => validateDocumentRecord(document)).toThrow("title");
+    const fitted = validateDocumentRecord(fitDocumentLimits(document));
+    expect(fitted.title).toBe(`${"t".repeat(510)}…`);
+    expect(fitted.source?.name).toHaveLength(1_024);
+    expect(fitted.markdown).toBe("text");
+    expect(() => validateStoredDocumentRecord({ ...document, title: 42 })).toThrow("title");
   });
 
   test("rejects unknown fields and malformed Base64", () => {
@@ -120,5 +138,29 @@ describe("workspace backup validation", () => {
         assets: [],
       }),
     ).toThrow(`at most ${MAX_WORKSPACE_BACKUP_DOCUMENTS.toLocaleString()}`);
+  });
+
+  test("warns when a backup leaves documents out or is over the restore limits", () => {
+    const backup = (documents: ReturnType<typeof createDocumentRecord>[]) => ({
+      format: "markdown-lens-workspace" as const,
+      version: 1 as const,
+      exportedAt: new Date().toISOString(),
+      documents,
+      assets: [],
+    });
+    const small = backup([createDocumentRecord({ title: "Small", markdown: "text" })]);
+    expect(workspaceBackupWarning({ backup: small, omittedTitles: [], fileBytes: 100 })).toBeNull();
+    expect(workspaceBackupWarning({ backup: small, omittedTitles: ["A", "B", "C", "D"], fileBytes: 100 })).toContain(
+      "leaves out “A”, “B”, “C” and 1 more",
+    );
+    expect(
+      workspaceBackupWarning({ backup: small, omittedTitles: [], fileBytes: MAX_WORKSPACE_BACKUP_FILE_BYTES + 1 }),
+    ).toContain("can’t restore it");
+    // Each document fits, but together they pass the total Markdown limit.
+    const large = Array.from({ length: 4 }, (_, index) => ({
+      ...createDocumentRecord({ title: "Large", markdown: "x".repeat(7 * 1024 * 1024) }),
+      id: `large-${index}`,
+    }));
+    expect(workspaceBackupWarning({ backup: backup(large), omittedTitles: [], fileBytes: 100 })).toContain("can’t restore it");
   });
 });

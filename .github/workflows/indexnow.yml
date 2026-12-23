@@ -21,11 +21,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=indexnow-state&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .id // empty')
-          if [ -n "$id" ]; then
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > state.zip
-            unzip -q state.zip
-          fi
+          # Any workflow run, including one from a fork's pull request, can upload an artifact with
+          # this name. Accept only one made by this workflow for a deployment.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=indexnow-state&per_page=100" --jq '
+            [.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)]
+            | sort_by(.created_at) | reverse | .[:20][] | "\(.id) \(.workflow_run.id)"' > candidates.txt
+          while read -r artifact run; do
+            source=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '"\(.event) \(.path)"')
+            if [ "$source" = "deployment_status .github/workflows/indexnow.yml" ]; then
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > state.zip
+              unzip -q state.zip indexnow-state.json
+              break
+            fi
+          done < candidates.txt
       - name: Submit new or changed URLs
         env:
           HOST: markdownlens.ayushdev.com

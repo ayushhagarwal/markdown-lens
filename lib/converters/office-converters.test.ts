@@ -2,6 +2,7 @@ import { File as NodeFile } from "node:buffer";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, test } from "vitest";
 import {
+  officeConverters,
   parseCellReference,
   presentationConverter,
   spreadsheetConverter,
@@ -188,5 +189,46 @@ describe("Office converters", () => {
     for (const reference of ["XFE1", "ZZZZZ1", "A0", "A-1", "A+1", "a1", "A", "1"]) {
       expect(() => parseCellReference(reference)).toThrow();
     }
+  });
+
+  function workbook(sheets: number, sheetXml: string, sharedStrings = "<sst/>") {
+    const bytes = zipSync({
+      "xl/workbook.xml": strToU8(
+        `<workbook><sheets>${Array.from({ length: sheets }, (_, index) => `<sheet name="S${index}" r:id="rId1"/>`).join("")}</sheets></workbook>`,
+      ),
+      "xl/_rels/workbook.xml.rels": strToU8(`<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`),
+      "xl/sharedStrings.xml": strToU8(sharedStrings),
+      "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData>${sheetXml}</sheetData></worksheet>`),
+    }, { level: 0 });
+    return new NodeFile([bytes], "book.xlsx") as unknown as File;
+  }
+
+  test("refuses sparse, repeated and amplified worksheets before building them", async () => {
+    const sparse = Array.from({ length: 2_000 }, (_, index) => `<row><c r="XFD${index + 1}"><v>1</v></c></row>`).join("");
+    await expect(spreadsheetConverter.convert(workbook(1, sparse), {}, context)).rejects.toThrow("covers too many cells");
+
+    const text = "x".repeat(100_000);
+    const repeated = workbook(100, `<row><c r="A1" t="inlineStr"><is><t>${text}</t></is></c></row>`);
+    await expect(spreadsheetConverter.convert(repeated, {}, context)).rejects.toThrow("too large to convert safely");
+
+    const cells = Array.from({ length: 1_000 }, (_, index) => `<row><c r="A${index + 1}" t="s"><v>0</v></c></row>`).join("");
+    await expect(
+      spreadsheetConverter.convert(workbook(1, cells, `<sst><si><t>${text}</t></si></sst>`), {}, context),
+    ).rejects.toThrow("more Markdown than can be opened safely");
+  });
+
+  test("stops an EPUB that repeats chapters or has an oversized manifest", async () => {
+    const epub = officeConverters.find((converter) => converter.id === "epub")!;
+    const book = (spine: number, chapter: string, padding = "") => new NodeFile([zipSync({
+      "META-INF/container.xml": strToU8(`<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>`),
+      "book.opf": strToU8(
+        `<package><metadata><dc:title>Book</dc:title></metadata><manifest><item id="c" href="c.xhtml"/></manifest><spine>${'<itemref idref="c"/>'.repeat(spine)}</spine>${padding}</package>`,
+      ),
+      "c.xhtml": strToU8(`<p>${chapter}</p>`),
+    }, { level: 0 })], "book.epub") as unknown as File;
+
+    expect((await epub.convert(book(2, "Hello"), {}, context)).markdown).toBe("# Book\n\nHello\n\n---\n\nHello\n");
+    await expect(epub.convert(book(1_000, "word ".repeat(20_000)), {}, context)).rejects.toThrow("too large to convert safely");
+    await expect(epub.convert(book(1, "Hello", `<!--${"x".repeat(8 * 1024 * 1024)}-->`), {}, context)).rejects.toThrow("too large to parse");
   });
 });

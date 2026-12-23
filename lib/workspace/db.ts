@@ -7,11 +7,15 @@ import {
   type DocumentAsset,
   type DocumentRecord,
   type DocumentVersion,
+  type WorkspaceBackup,
 } from "@/lib/workspace/types";
 import {
+  fitDocumentLimits,
   validateDocumentRecord,
+  validateStoredDocumentRecord,
   validateWorkspaceBackup,
 } from "@/lib/workspace/backup-validation";
+import { blobToDataUrl } from "@/lib/bytes";
 
 const DATABASE_NAME = "markdown-lens-workspace";
 const DATABASE_VERSION = 3;
@@ -122,6 +126,7 @@ export function initializeWorkspace() {
 }
 
 async function initializeWorkspaceOnce() {
+  await restoreQuarantinedDocuments();
   const records = await listDocuments({ includeDeleted: true });
   const migrationComplete = readLocalStorage(MIGRATION_KEY) === "1";
   const legacyDraft = migrationComplete ? null : readLocalStorage(LEGACY_DRAFT_KEY);
@@ -188,7 +193,7 @@ export async function saveDocument(
   const updatedAt = Number.isFinite(document.updatedAt)
     ? Math.max(Date.now(), document.updatedAt + 1)
     : Date.now();
-  const next = { ...document, updatedAt };
+  const next = fitDocumentLimits({ ...document, updatedAt });
   const conflicts = (stored: DocumentRecord | undefined): stored is DocumentRecord =>
     options.expectedUpdatedAt !== undefined &&
     stored !== undefined &&
@@ -218,7 +223,8 @@ export async function saveDocument(
   return next;
 }
 
-export async function addDocument(document: DocumentRecord) {
+export async function addDocument(input: DocumentRecord) {
+  const document = fitDocumentLimits(input);
   await withStorage(
     async (db) => {
       await db.put("documents", document);
@@ -259,7 +265,8 @@ export function subscribeToWorkspaceChanges(listener: () => void) {
   return () => channel.close();
 }
 
-export async function addDocumentWithAssets(document: DocumentRecord, assets: DocumentAsset[]) {
+export async function addDocumentWithAssets(input: DocumentRecord, assets: DocumentAsset[]) {
+  const document = fitDocumentLimits(input);
   await withStorage(
     async (db) => {
       const transaction = db.transaction(["documents", "assets"], "readwrite");
@@ -278,6 +285,37 @@ export async function addDocumentWithAssets(document: DocumentRecord, assets: Do
 
 export function duplicateDocument(document: DocumentRecord) {
   return copyDocument(document, { title: `${document.title} copy`, markdown: document.markdown });
+}
+
+/**
+ * Moves documents that an earlier, stricter version quarantined back into the workspace if
+ * they are valid now. A copy whose ID is in use again stays quarantined, so nothing is replaced.
+ */
+async function restoreQuarantinedDocuments() {
+  const db = await database();
+  if (!db) return;
+  try {
+    const transaction = db.transaction(["documents", "quarantine"], "readwrite");
+    const documents = transaction.objectStore("documents");
+    const quarantine = transaction.objectStore("quarantine");
+    const entries = (await quarantine.getAll())
+      .filter((entry) => entry.sourceStore === "documents")
+      .sort((left, right) => right.quarantinedAt - left.quarantinedAt);
+    for (const entry of entries) {
+      let document: DocumentRecord;
+      try {
+        document = validateStoredDocumentRecord(entry.record);
+      } catch {
+        continue;
+      }
+      if ((await documents.getKey(document.id)) !== undefined) continue;
+      await documents.put(document);
+      await quarantine.delete(entry.id);
+    }
+    await transaction.done;
+  } catch {
+    // The copies stay quarantined; the next start tries again.
+  }
 }
 
 /** Adds a new document with `document`'s source, conversion report and assets, under a new title and text. */
@@ -320,15 +358,20 @@ export async function restoreDocument(id: string) {
 export async function permanentlyDeleteDocument(id: string) {
   await withStorage(
     async (db) => {
-      const transaction = db.transaction(["documents", "assets", "versions"], "readwrite");
-      const [assets, versions] = await Promise.all([
+      const transaction = db.transaction(["documents", "assets", "versions", "quarantine"], "readwrite");
+      const [assets, versions, quarantined] = await Promise.all([
         transaction.objectStore("assets").index("by-document").getAllKeys(id),
         transaction.objectStore("versions").index("by-document").getAllKeys(id),
+        transaction.objectStore("quarantine").getAll(),
       ]);
       await Promise.all([
         transaction.objectStore("documents").delete(id),
         ...assets.map((assetId) => transaction.objectStore("assets").delete(assetId)),
         ...versions.map((versionId) => transaction.objectStore("versions").delete(versionId)),
+        // An older quarantined copy would otherwise come back on the next start.
+        ...quarantined
+          .filter((entry) => entry.sourceStore === "documents" && entry.sourceKey === id)
+          .map((entry) => transaction.objectStore("quarantine").delete(entry.id)),
         transaction.done,
       ]);
     },
@@ -398,15 +441,21 @@ export async function getDocumentAssets(documentId: string, assetIds: readonly s
   );
 }
 
+/**
+ * Builds a workspace backup. Documents that a backup cannot hold are left out, and their
+ * titles returned so the caller can say so.
+ */
 export async function exportWorkspace() {
   const [rawDocuments, rawAssets] = await withStorage(
     (db) => Promise.all([db.getAll("documents"), db.getAll("assets")]),
     () => [[...memoryDocuments.values()], [...memoryAssets.values()]],
   );
+  const omittedTitles: string[] = [];
   const documents = rawDocuments.flatMap((document) => {
     try {
-      return [validateDocumentRecord(document)];
+      return [validateDocumentRecord(fitDocumentLimits(document))];
     } catch {
+      omittedTitles.push(typeof document?.title === "string" && document.title ? document.title : "Untitled");
       return [];
     }
   });
@@ -417,7 +466,7 @@ export async function exportWorkspace() {
     return owner?.assetIds.includes(asset.id) ?? false;
   });
   const exportedAssetIds = new Set(assets.map((asset) => asset.id));
-  return {
+  const backup: WorkspaceBackup = {
     format: "markdown-lens-workspace",
     version: 1,
     exportedAt: new Date().toISOString(),
@@ -429,6 +478,7 @@ export async function exportWorkspace() {
       assets.map(async ({ blob, ...asset }) => ({ ...asset, dataUrl: await blobToDataUrl(blob) })),
     ),
   };
+  return { backup, omittedTitles };
 }
 
 export async function importWorkspace(value: unknown) {
@@ -501,7 +551,7 @@ async function readValidDocuments(db: IDBPDatabase<MarkdownLensSchema>) {
 
   for (const [index, record] of records.entries()) {
     try {
-      validRecords.push(validateDocumentRecord(record, "stored document"));
+      validRecords.push(validateStoredDocumentRecord(record));
     } catch (error) {
       await quarantineStore.put(
         createQuarantinedRecord(
@@ -522,7 +572,7 @@ function readValidMemoryDocuments() {
   const validRecords: DocumentRecord[] = [];
   for (const [key, record] of memoryDocuments) {
     try {
-      validRecords.push(validateDocumentRecord(record, "stored document"));
+      validRecords.push(validateStoredDocumentRecord(record));
     } catch {
       memoryDocuments.delete(key);
     }
@@ -640,7 +690,7 @@ async function activateMemoryFallback(db: IDBPDatabase<MarkdownLensSchema> | nul
       ]);
       for (const document of documents as unknown[]) {
         try {
-          const validated = validateDocumentRecord(document, "stored document");
+          const validated = validateStoredDocumentRecord(document);
           memoryDocuments.set(validated.id, validated);
         } catch {
           // Leave the malformed record in IndexedDB; it is quarantined on the next persistent read.
@@ -681,15 +731,6 @@ function writeLocalStorage(key: string, value: string) {
   } catch {
     // IndexedDB remains authoritative when preference storage is unavailable.
   }
-}
-
-async function blobToDataUrl(blob: Blob) {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 32_768) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 32_768));
-  }
-  return `data:${blob.type || "application/octet-stream"};base64,${btoa(binary)}`;
 }
 
 function dataUrlToBlob(value: string) {

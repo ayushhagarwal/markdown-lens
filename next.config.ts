@@ -24,11 +24,13 @@ const nextConfig: NextConfig = {
     const developmentScriptSource = development ? " 'unsafe-eval'" : "";
     // Same-origin only (plus blob:/data: for local assets); dev adds the HMR websocket.
     const connectSource = `'self' blob: data:${development ? " ws: wss:" : ""}`;
+    // Next's static pages carry inline scripts that differ per page, so 'unsafe-inline' stays for
+    // <script> elements. script-src-attr still blocks inline handlers such as onerror="…".
     return [
       {
         source: "/(.*)",
         headers: [
-          { key: "Content-Security-Policy", value: `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline'${developmentScriptSource} 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src ${connectSource}; worker-src 'self' blob:; media-src 'self' blob:;` },
+          { key: "Content-Security-Policy", value: `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline'${developmentScriptSource} 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src ${connectSource}; worker-src 'self' blob:; media-src 'self' blob:;` },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },

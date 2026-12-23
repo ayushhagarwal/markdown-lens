@@ -10,7 +10,7 @@
   "scripts": {
     "predev": "node scripts/copy-ocr-data.mjs",
     "dev": "next dev",
-    "prebuild": "node scripts/copy-ocr-data.mjs",
+    "prebuild": "node scripts/copy-ocr-data.mjs && node scripts/build-service-worker.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",

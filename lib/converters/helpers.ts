@@ -139,23 +139,55 @@ export function matrixToMarkdown(
     );
   }
 
+  // Counted as cells render: many cells can point at one long shared string.
+  let characters = 0;
   const renderRow = (row: unknown[]) => {
     const cells: string[] = [];
     for (let index = 0; index < width; index += 1) {
-      cells.push(index < row.length ? escapeTableCell(row[index]) : "");
+      const cell = index < row.length ? escapeTableCell(row[index]) : "";
+      characters += cell.length;
+      if (characters > limits.maxGeneratedMarkdownChars) throw tooMuchTableMarkdown();
+      cells.push(cell);
     }
     return `| ${cells.join(" | ")} |`;
   };
   const [header = [], ...body] = rows;
   const divider = Array.from({ length: width }, () => "---");
   const markdown = [renderRow(header), renderRow(divider), ...body.map(renderRow)].join("\n");
-  if (markdown.length > limits.maxGeneratedMarkdownChars) {
-    throw new ConverterError(
-      "resource-limit",
-      "This table would generate more Markdown than can be opened safely.",
-    );
-  }
+  if (markdown.length > limits.maxGeneratedMarkdownChars) throw tooMuchTableMarkdown();
   return markdown;
+}
+
+function tooMuchTableMarkdown() {
+  return new ConverterError(
+    "resource-limit",
+    "This table would generate more Markdown than can be opened safely.",
+  );
+}
+
+/**
+ * Stops a multi-part file while it converts, not after: sheets and chapters can name the same
+ * large part many times, so neither the archive limits nor a final size check bounds the work.
+ */
+export function createPartBudget(context: ConversionContext, format: string) {
+  let sourceBytes = 0;
+  let characters = 0;
+  const assertWithin = (within: boolean) => {
+    if (!within) {
+      throw new ConverterError("resource-limit", `This ${format} is too large to convert safely.`);
+    }
+  };
+  return {
+    read(bytes: Uint8Array | undefined) {
+      sourceBytes += bytes?.byteLength ?? 0;
+      assertWithin(sourceBytes <= context.limits.maxExpandedBytes);
+    },
+    write(markdown: string) {
+      characters += markdown.length;
+      assertWithin(characters <= context.limits.maxGeneratedMarkdownChars);
+      return markdown;
+    },
+  };
 }
 
 export function assertNonEmpty(markdown: string, format: string) {

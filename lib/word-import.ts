@@ -10,6 +10,7 @@ import {
 } from "@/lib/converters/types";
 import { ConverterError } from "@/lib/converters/error";
 import { isSafeImageAssetMimeType, normalizeMimeType } from "@/lib/asset-mime";
+import { yieldToBrowser } from "@/lib/yield-to-browser";
 
 const WORD_SIZE_LIMIT_BYTES = 100 * 1024 * 1024;
 
@@ -229,8 +230,4 @@ function extensionForImageType(contentType: string) {
 
 function resolveDefaultModule<TDefault, TNamespace>(defaultExport: TDefault, namespace: TNamespace) {
   return defaultExport ?? namespace;
-}
-
-function yieldToBrowser() {
-  return new Promise<void>((resolve) => window.setTimeout(resolve, 0));
 }

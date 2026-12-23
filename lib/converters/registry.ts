@@ -14,6 +14,7 @@ import {
   type ConverterProgress,
   type LocalConverter,
 } from "@/lib/converters/types";
+import { copyBytes } from "@/lib/bytes";
 
 export const converterCapabilities = [
   { label: "Markdown", extensions: "MD, MARKDOWN, TXT" },
@@ -138,8 +139,4 @@ function guessMimeType(path: string) {
         : extension === "csv"
           ? "text/csv"
           : "application/octet-stream";
-}
-
-function copyBytes(bytes: Uint8Array) {
-  return bytes.slice().buffer;
 }

@@ -159,3 +159,18 @@ test("keyboard shortcuts open commands and create an independent draft", async (
   await page.keyboard.press("ControlOrMeta+N");
   await expect(page.getByRole("complementary", { name: "Documents" }).getByText("Untitled document")).toBeVisible();
 });
+
+test("the content security policy blocks inline event handlers", async ({ page }) => {
+  await page.goto("/editor");
+  const blocked = await page.evaluate(async () => {
+    const violation = new Promise<string>((resolve) => {
+      document.addEventListener("securitypolicyviolation", (event) => resolve(event.effectiveDirective), { once: true });
+    });
+    const holder = document.createElement("div");
+    holder.innerHTML = `<img src="data:," onerror="window.inlineHandlerRan = true">`;
+    document.body.append(holder);
+    return violation;
+  });
+  expect(blocked).toBe("script-src-attr");
+  expect(await page.evaluate(() => "inlineHandlerRan" in window)).toBe(false);
+});

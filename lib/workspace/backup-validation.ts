@@ -88,7 +88,80 @@ export function validateWorkspaceBackup(value: unknown): ValidatedWorkspaceBacku
   };
 }
 
-export function validateDocumentRecord(value: unknown, path = "document"): DocumentRecord {
+/**
+ * What to tell the user about a backup that was just downloaded: documents it leaves out, or
+ * that it is too big for `parseWorkspaceBackupFile` and `validateWorkspaceBackup` to restore.
+ */
+export function workspaceBackupWarning({
+  backup,
+  omittedTitles,
+  fileBytes,
+}: {
+  backup: WorkspaceBackup;
+  omittedTitles: readonly string[];
+  fileBytes: number;
+}) {
+  const advice = "Use “Export all as Markdown (.zip)” to keep a full copy.";
+  if (!canRestoreBackup(backup, fileBytes)) {
+    return `This backup is over the restore limits, so Markdown Lens can’t restore it. ${advice}`;
+  }
+  if (!omittedTitles.length) return null;
+  const named = omittedTitles.slice(0, 3).map((title) => `“${truncate(title, 60)}”`).join(", ");
+  const rest = omittedTitles.length > 3 ? ` and ${omittedTitles.length - 3} more` : "";
+  return `The backup leaves out ${named}${rest}: too large for a backup file. ${advice}`;
+}
+
+function canRestoreBackup(backup: WorkspaceBackup, fileBytes: number) {
+  if (fileBytes > MAX_WORKSPACE_BACKUP_FILE_BYTES) return false;
+  try {
+    validateWorkspaceBackup(backup);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Shortens titles, source details and conversion messages to the lengths `validateDocumentRecord`
+ * accepts. Values of the wrong type are left for validation to reject.
+ */
+export function fitDocumentLimits<T>(value: T): T {
+  if (!isRecord(value)) return value;
+  const document: UnknownRecord = { ...value };
+  document.title = truncate(document.title, MAX_TITLE_LENGTH);
+  if (isRecord(document.source)) {
+    document.source = mapValues(document.source, (item) => truncate(item, MAX_SHORT_TEXT_LENGTH));
+  }
+  if (isRecord(document.conversion)) {
+    const { warnings, omitted, statistics } = document.conversion;
+    document.conversion = {
+      ...document.conversion,
+      warnings: truncateList(warnings),
+      omitted: truncateList(omitted),
+      statistics: isRecord(statistics)
+        ? mapValues(statistics, (item) => truncate(item, MAX_SHORT_TEXT_LENGTH))
+        : statistics,
+    };
+  }
+  return document as T;
+}
+
+/**
+ * Validates a document already in this browser's storage. Size alone never rejects it: that
+ * would hide the user's own text. Only a record with the wrong shape is refused.
+ */
+export function validateStoredDocumentRecord(value: unknown) {
+  return validateDocumentRecord(fitDocumentLimits(value), "stored document", {
+    maxMarkdownLength: Number.POSITIVE_INFINITY,
+    maxAssetIds: Number.POSITIVE_INFINITY,
+  });
+}
+
+export function validateDocumentRecord(
+  value: unknown,
+  path = "document",
+  { maxMarkdownLength = MAX_MARKDOWN_LENGTH, maxAssetIds = MAX_WORKSPACE_BACKUP_ASSETS } = {},
+): DocumentRecord {
   const document = expectRecord(value, path);
   expectExactKeys(
     document,
@@ -113,7 +186,7 @@ export function validateDocumentRecord(value: unknown, path = "document"): Docum
     document.markdown,
     `${path}.markdown`,
     0,
-    MAX_MARKDOWN_LENGTH,
+    maxMarkdownLength,
   );
   const createdAt = expectTimestamp(document.createdAt, `${path}.createdAt`);
   const updatedAt = expectTimestamp(document.updatedAt, `${path}.updatedAt`);
@@ -125,7 +198,7 @@ export function validateDocumentRecord(value: unknown, path = "document"): Docum
     throw invalid(`${path}.schemaVersion is not supported.`);
   }
 
-  const rawAssetIds = expectArray(document.assetIds, `${path}.assetIds`, MAX_WORKSPACE_BACKUP_ASSETS);
+  const rawAssetIds = expectArray(document.assetIds, `${path}.assetIds`, maxAssetIds);
   const assetIds = rawAssetIds.map((assetId, index) =>
     expectString(assetId, `${path}.assetIds[${index}]`, 1, MAX_ID_LENGTH),
   );
@@ -342,11 +415,28 @@ function validateStringArray(value: unknown, path: string, maximum: number) {
   );
 }
 
+function truncate(value: unknown, maximumLength: number) {
+  if (typeof value !== "string" || value.length <= maximumLength) return value;
+  // Do not leave half of a surrogate pair before the ellipsis.
+  return `${value.slice(0, maximumLength - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+}
+
+function truncateList(value: unknown) {
+  if (!Array.isArray(value)) return value;
+  return value.slice(0, MAX_REPORT_ITEMS).map((item) => truncate(item, MAX_SHORT_TEXT_LENGTH));
+}
+
+function mapValues(record: UnknownRecord, transform: (value: unknown) => unknown) {
+  return Object.fromEntries(Object.entries(record).map(([key, value]) => [key, transform(value)]));
+}
+
+function isRecord(value: unknown): value is UnknownRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function expectRecord(value: unknown, path: string): UnknownRecord {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw invalid(`${path} must be an object.`);
-  }
-  return value as UnknownRecord;
+  if (!isRecord(value)) throw invalid(`${path} must be an object.`);
+  return value;
 }
 
 function expectExactKeys(value: UnknownRecord, allowedKeys: string[], path: string) {

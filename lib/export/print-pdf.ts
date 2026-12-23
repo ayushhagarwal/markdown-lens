@@ -1,5 +1,6 @@
 import { prepareStandaloneBodyHtml } from "@/lib/editor-utils";
 import { prepareExportClone } from "@/lib/export/preview-clone";
+import { escapeHtml } from "@/lib/escape-html";
 
 export type PdfPaperSize = "a4" | "letter" | "legal";
 export type PdfOrientation = "portrait" | "landscape";
@@ -372,18 +373,4 @@ async function waitForAssets(frameDocument: Document, timeoutMs = 4000) {
 function sanitizeCss(css: string) {
   // The value ends up inside <style>; never let it close the element.
   return css.replace(/<\/style/gi, "<\\/style");
-}
-
-function escapeHtml(value: string) {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#039;",
-      })[character] ?? character,
-  );
 }

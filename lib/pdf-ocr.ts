@@ -1,5 +1,6 @@
 import type { PDFPageProxy } from "pdfjs-dist";
 import type { PdfTextSpan } from "@/lib/pdf-to-markdown";
+import { createOcrWorker } from "@/lib/ocr-worker";
 
 /** Pages with fewer visible characters than this are treated as scanned images. */
 const MIN_TEXT_LAYER_CHARACTERS = 20;
@@ -79,16 +80,8 @@ export type PdfOcrEngine = {
 
 /** Starts one local English Tesseract worker that is reused for every scanned page. */
 export async function createPdfOcrEngine(signal: AbortSignal): Promise<PdfOcrEngine> {
-  const { createWorker } = await import("tesseract.js");
   let reportProgress: (percent: number) => void = () => undefined;
-  const worker = await createWorker("eng", 1, {
-    workerPath: "/tesseract/worker.min.js",
-    corePath: "/tesseract/core",
-    langPath: "/tessdata",
-    logger(message) {
-      if (message.status === "recognizing text") reportProgress(Math.round((message.progress ?? 0) * 100));
-    },
-  });
+  const worker = await createOcrWorker((percent) => reportProgress(percent));
   let terminated = false;
   const terminate = async () => {
     if (terminated) return;

@@ -9,6 +9,18 @@ All notable Markdown Lens changes are documented here.
 - Batch convert to ZIP: convert many files or a whole folder at once and download the Markdown as one ZIP that keeps the folder structure. Each document's images go in its own `assets/` folder, image links can be standard Markdown or Obsidian embeds, front matter (title, source file, date) is optional, and `conversion-report.md` lists warnings and files that were not converted. OCR for scans is a single opt-in for the whole batch. The results can also be added to Documents.
 - Export all as Markdown: every document in the workspace as a `.md` file, with its images, in one ZIP. In the Export menu, the command palette and the tools list.
 
+### Fixed
+
+- Returning visitors and installed apps are offered the new editor after every release. The offline cache version had not changed since v2.0.0, so they could stay on an old editor.
+- Documents with a very long title or conversion warning no longer disappear from the workspace. Ones that were hidden earlier come back the next time the editor opens.
+- A workspace backup that has to leave out a very large document, or that is too big to be restored, now says so.
+- A malformed HTML file, a nearly empty but very wide Excel sheet, or an Excel or EPUB file that repeats one part many times no longer freezes the page. Conversion stops with a message.
+
+### Security
+
+- Image names from a restored backup can no longer place files outside the image folder of an exported ZIP.
+- The site's content security policy blocks inline event handlers such as `onerror`.
+
 ### Tests
 
 - An end-to-end test reads a generated scanned PDF with local OCR, and another runs a batch conversion and checks the downloaded ZIP.

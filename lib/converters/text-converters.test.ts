@@ -3,6 +3,7 @@ import { File as NodeFile } from "node:buffer";
 import {
   csvConverter,
   htmlConverter,
+  htmlTitle,
   jsonConverter,
   xmlConverter,
 } from "@/lib/converters/text-converters";
@@ -93,5 +94,16 @@ describe("structured text converters", () => {
     );
     expect(result.markdown).toContain("````xml\n");
     expect(result.markdown.trim().endsWith("````")).toBe(true);
+  });
+
+  test("reads an HTML title in linear time, even from unclosed titles", () => {
+    expect(htmlTitle('<head><TITLE data-x="1">My <b>page</b>\n</TITLE></head>')).toBe("My page");
+    expect(htmlTitle("<titlebar>No</titlebar>")).toBe("");
+    const started = performance.now();
+    expect(htmlTitle("<title".repeat(500_000))).toBe("");
+    expect(htmlTitle("<title>".repeat(500_000))).toBe("");
+    expect(htmlTitle(`<title>${"<".repeat(3_000_000)}</title>`)).toHaveLength(2_000);
+    // The old pattern needed minutes for these.
+    expect(performance.now() - started).toBeLessThan(3_000);
   });
 });

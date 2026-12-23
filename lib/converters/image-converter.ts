@@ -12,6 +12,8 @@ import {
   safeAssetFileName,
   titleFromFile,
 } from "@/lib/converters/helpers";
+import { formatBytes } from "@/lib/bytes";
+import { createOcrWorker } from "@/lib/ocr-worker";
 
 const MAX_IMAGE_HEADER_BYTES = 64 * 1024;
 
@@ -37,21 +39,13 @@ export const imageConverter: LocalConverter = {
     let extractedText = "";
     if (options.ocr) {
       context.onProgress({ stage: "ocr", message: `Loading local English OCR for “${file.name}”…` });
-      const { createWorker } = await import("tesseract.js");
-      const worker = await createWorker("eng", 1, {
-        workerPath: "/tesseract/worker.min.js",
-        corePath: "/tesseract/core",
-        langPath: "/tessdata",
-        logger(message) {
-          if (message.status === "recognizing text") {
-            context.onProgress({
-              stage: "ocr",
-              current: Math.round((message.progress ?? 0) * 100),
-              total: 100,
-              message: `Recognizing text locally… ${Math.round((message.progress ?? 0) * 100)}%`,
-            });
-          }
-        },
+      const worker = await createOcrWorker((percent) => {
+        context.onProgress({
+          stage: "ocr",
+          current: percent,
+          total: 100,
+          message: `Recognizing text locally… ${percent}%`,
+        });
       });
       try {
         const result = await worker.recognize(file);
@@ -241,10 +235,4 @@ function text(bytes: Uint8Array, offset: number, length: number) {
 
 function readUint24(bytes: Uint8Array, offset: number) {
   return bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16);
-}
-
-function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }

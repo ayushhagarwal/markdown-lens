@@ -10,6 +10,7 @@ import {
   assertGeneratedMarkdown,
   assertNonEmpty,
   baseResult,
+  createPartBudget,
   escapeMarkdownText,
   markdownHeading,
   markdownListItem,
@@ -29,6 +30,7 @@ import {
   type ParsedSlide,
   type Relationship,
 } from "@/lib/converters/pptx";
+import { copyBytes } from "@/lib/bytes";
 
 const MAX_OFFICE_XML_BYTES = 8 * 1024 * 1024;
 const MAX_EXCEL_ROW = 1_048_576;
@@ -72,6 +74,7 @@ export const spreadsheetConverter: LocalConverter = {
       (sheet) => options.includeHiddenSheets || !sheet.state || sheet.state === "visible",
     );
     const sections: string[] = [];
+    const budget = createPartBudget(context, "Excel workbook");
     let totalRows = 0;
 
     for (let index = 0; index < sheets.length; index += 1) {
@@ -88,6 +91,7 @@ export const spreadsheetConverter: LocalConverter = {
       const normalizedTarget = relationshipTarget.startsWith("/")
         ? relationshipTarget.slice(1)
         : `xl/${relationshipTarget.replace(/^\.\//, "")}`;
+      budget.read(archive[normalizedTarget]);
       const worksheet = parseXml(archive, normalizedTarget)?.worksheet;
       const sheetRows = asArray(worksheet?.sheetData?.row);
       if (sheetRows.length > context.limits.maxTableRows) {
@@ -102,10 +106,13 @@ export const spreadsheetConverter: LocalConverter = {
       if (sourceCells > context.limits.maxTableCells) {
         throw new ConverterError("resource-limit", "This worksheet has too many cells to convert safely.");
       }
+      assertTableFits(sheetRows, context.limits);
       const rows = sheetRows.map((row) => rowToValues(row, sharedStrings));
       totalRows += rows.length;
       sections.push(
-        `${markdownHeading(2, sheet.name, `Sheet ${index + 1}`)}\n\n${matrixToMarkdown(rows, context.limits)}`,
+        budget.write(
+          `${markdownHeading(2, sheet.name, `Sheet ${index + 1}`)}\n\n${matrixToMarkdown(rows, context.limits)}`,
+        ),
       );
     }
 
@@ -345,10 +352,11 @@ const epubConverter: LocalConverter = {
     const container = parseXml(archive, "META-INF/container.xml");
     const opfPath = container?.container?.rootfiles?.rootfile?.["full-path"];
     if (!opfPath || !archive[opfPath]) throw new ConverterError("invalid", "This EPUB has no readable package manifest.");
-    const packageDocument = parser.parse(strFromU8(archive[opfPath]))?.package;
+    const packageDocument = parseXml(archive, opfPath)?.package;
     const title = collectText(packageDocument?.metadata?.["dc:title"]).join(" ").trim() || titleFromFile(file);
     const manifest = new Map(asArray(packageDocument?.manifest?.item).map((item) => [item.id, item.href]));
     const spine = asArray(packageDocument?.spine?.itemref);
+    const budget = createPartBudget(context, "EPUB");
     const sections: string[] = [];
     for (let index = 0; index < spine.length; index += 1) {
       throwIfAborted(context.signal);
@@ -365,8 +373,9 @@ const epubConverter: LocalConverter = {
       if (archive[contentPath].byteLength > context.limits.maxGeneratedHtmlChars) {
         throw new ConverterError("resource-limit", `EPUB chapter “${contentPath}” is too large.`);
       }
+      budget.read(archive[contentPath]);
       const markdown = await htmlToMarkdown(strFromU8(archive[contentPath]));
-      if (markdown) sections.push(markdown);
+      if (markdown) sections.push(budget.write(markdown));
     }
     assertNonEmpty(sections.join(""), "EPUB");
     const markdown = `${markdownHeading(1, title)}\n\n${sections.join("\n\n---\n\n")}\n`;
@@ -439,6 +448,19 @@ function rowToValues(row: Record<string, unknown>, sharedStrings: string[]) {
   return values;
 }
 
+/** Refuses a sparse sheet before its rows are padded: one cell in the last column makes a row 16,384 wide. */
+function assertTableFits(rows: Record<string, unknown>[], limits: ConversionContext["limits"]) {
+  let width = 0;
+  for (const row of rows) {
+    for (const cell of asArray(row?.c as Record<string, unknown> | Record<string, unknown>[])) {
+      width = Math.max(width, parseCellReference(String(cell.r ?? "A1")).column + 1);
+    }
+  }
+  if (width > limits.maxTableColumns || rows.length * width > limits.maxTableCells) {
+    throw new ConverterError("resource-limit", "This worksheet covers too many cells to convert safely.");
+  }
+}
+
 export function parseCellReference(reference: string) {
   const match = /^([A-Z]{1,3})([1-9][0-9]*)$/.exec(reference);
   if (!match || match[2].length > 7) {
@@ -485,8 +507,4 @@ function resolveArchivePath(base: string, relative: string) {
 
 function mediaType(path: string) {
   return safeImageMimeTypeFromName(path) ?? "image/jpeg";
-}
-
-function copyBytes(bytes: Uint8Array) {
-  return bytes.slice().buffer;
 }

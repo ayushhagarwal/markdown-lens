@@ -1,4 +1,5 @@
 import { escapeTableCell } from "@/lib/converters/helpers";
+import { escapeHtml } from "@/lib/escape-html";
 
 export class NoExtractableWordTextError extends Error {
   constructor() {
@@ -208,14 +209,6 @@ function ensureMarkdownTitle(markdown: string, title: string) {
 function extractAttribute(attributes: string, name: string) {
   const match = attributes.match(new RegExp(`\\b${name}=(["'])(.*?)\\1`, "i"));
   return match?.[2]?.trim() ?? "";
-}
-
-function escapeHtml(text: string) {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function escapeMarkdownHeading(text: string) {

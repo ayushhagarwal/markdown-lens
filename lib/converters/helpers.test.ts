@@ -96,6 +96,7 @@ describe("converter input helpers", () => {
     const usedNames = new Set<string>();
     expect(safeAssetFileName("ppt/media/photo.png", usedNames)).toBe("photo.png");
     expect(safeAssetFileName("other/photo.png", usedNames)).toBe("photo-2.png");
+    expect(safeAssetFileName("PHOTO.PNG", usedNames)).toBe("PHOTO-3.PNG");
     expect(safeAssetFileName("photo).png ![x](javascript:alert(1))")).not.toMatch(/[()!\s/]/);
   });
 });

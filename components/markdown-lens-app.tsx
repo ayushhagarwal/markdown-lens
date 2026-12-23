@@ -13,7 +13,6 @@ import {
 import {
   ArchiveRestore,
   BookOpen,
-  Check,
   CircleAlert,
   CircleCheck,
   ChevronDown,
@@ -63,17 +62,15 @@ import { documentMatchSnippet } from "@/lib/document-search";
 import { applyTheme, type Theme } from "@/lib/apply-theme";
 import { filterCommands } from "@/lib/command-search";
 import { DOCUMENT_VERSION_INTERVAL_MS, MAX_DOCUMENT_VERSIONS, versionTimeLabel } from "@/lib/document-versions";
-import { conversionProgressPercent } from "@/lib/import-progress";
 import { activeHeadingId, pairedScrollOffset } from "@/lib/scroll-sync";
 import { addPendingImports, consumePendingExample, consumePendingImports } from "@/lib/pending-import";
 import { createSamplePdfFile } from "@/lib/sample-pdf";
-import { buildStandaloneHtmlDocument } from "@/lib/standalone-html";
 import { cn } from "@/lib/utils";
 import { BrandIcon } from "@/components/brand-icon";
 import { GithubIcon } from "@/components/github-icon";
 import { Notice, type ToastTone } from "@/components/workspace/toast";
 import { createCursorStore, CursorStatus } from "@/components/workspace/cursor-status";
-import { conversionReportFacts, conversionWarnings } from "@/lib/conversion-report";
+import { conversionWarnings } from "@/lib/conversion-report";
 import { setMermaidAutoRender, useMermaidAutoRender } from "@/lib/mermaid-preference";
 import {
   DialogShell,
@@ -89,11 +86,9 @@ import { recordConversionAndShouldAsk, recordExportAndShouldAsk, resolveStarProm
 import { siteConfig } from "@/lib/site";
 import {
   addDocument,
-  addDocumentWithAssets,
   copyDocument,
   DocumentConflictError,
   duplicateDocument,
-  exportWorkspace,
   getDocumentAssets,
   importWorkspace,
   initializeWorkspace,
@@ -118,23 +113,13 @@ import {
 import type { MarkdownEditorActions } from "@/components/workspace/markdown-editor";
 import { parseWorkspaceBackupFile } from "@/lib/workspace/backup-validation";
 import {
-  downloadBlob,
   getDocumentHeadings,
   getDocumentStats,
-  getUniqueAssetFileName,
-  prepareStandaloneBodyHtml,
   getDocumentTitle,
-  toFileName,
 } from "@/lib/editor-utils";
-import { convertLocalFile, converterCapabilities } from "@/lib/converters/registry";
-import { ConverterError } from "@/lib/converters/error";
-import type { ConversionResult, ConverterProgress } from "@/lib/converters/types";
-import {
-  assessShareLink,
-  inspectShareFragment,
-  readShareFragment,
-  type ShareFragmentPreview,
-} from "@/lib/share-state";
+import { converterCapabilities } from "@/lib/converters/registry";
+import type { ConversionResult } from "@/lib/converters/types";
+import { assessShareLink } from "@/lib/share-state";
 import { ServiceWorkerRegister } from "@/components/workspace/service-worker-register";
 import { FolderPanel } from "@/components/workspace/folder-panel";
 import { useLocalFiles } from "@/components/workspace/use-local-files";
@@ -142,19 +127,19 @@ import { slashMenuExtension } from "@/components/workspace/editor-slash-menu";
 import { fixAllMarkdownIssues, formatMarkdownDocument, markdownLintExtension } from "@/components/workspace/editor-lint";
 import { LintPanel } from "@/components/workspace/lint-panel";
 import type { MarkdownIssue } from "@/lib/markdown-lint";
+import { ConversionReportDialog } from "@/components/workspace/conversion-report-dialog";
+import { DialogHeader } from "@/components/workspace/dialog-header";
+import { IconButton } from "@/components/workspace/icon-button";
+import { ImportJobs } from "@/components/workspace/import-jobs";
+import { ShareLinkDialog, SharedDocumentDialog } from "@/components/workspace/share-dialogs";
+import { readPdfSettings, useExports } from "@/components/workspace/use-exports";
+import { persistConversion, useImports } from "@/components/workspace/use-imports";
+import { useShareLinks } from "@/components/workspace/use-share-links";
+import { safeAssetFileName } from "@/lib/converters/helpers";
+import { readLocalPreference, removeLocalPreference, writeLocalPreference } from "@/lib/local-preference";
 import type { DiffSource } from "@/components/workspace/diff-dialog";
 import { findTableAt, type TableModel } from "@/lib/markdown-table";
-import {
-  buildPrintDocument,
-  collectDocumentCss,
-  DEFAULT_PDF_SETTINGS,
-  normalizePdfSettings,
-  pdfContentWidthMm,
-  preparePrintBodyHtml,
-  printHtmlDocument,
-  type PdfSettings,
-} from "@/lib/export/print-pdf";
-import { copyRichText } from "@/lib/export/rich-text";
+import type { PdfSettings } from "@/lib/export/print-pdf";
 import { pickVisiblePreview } from "@/lib/export/visible-preview";
 import { isSafeImageAssetMimeType } from "@/lib/asset-mime";
 
@@ -188,20 +173,6 @@ const MOBILE_PANES: { id: MobilePane; label: string; icon: typeof FileText }[] =
   { id: "preview", label: "Preview", icon: Eye },
   { id: "outline", label: "Outline", icon: BookOpen },
 ];
-type ImportJob = {
-  id: string;
-  fileName: string;
-  file: File;
-  state: "queued" | "running" | "completed" | "failed" | "cancelled";
-  progress?: ConverterProgress;
-  error?: string;
-  /** Why it failed; decides whether Retry or the format guide is offered. */
-  failure?: "unsupported" | "retryable" | "final";
-};
-type ShareLinkPreview = {
-  url: string;
-  length: number;
-};
 type ToastNotice = {
   message: string;
   tone?: ToastTone;
@@ -221,7 +192,6 @@ const SPLIT_KEY = "markdown-lens:split-ratio";
 const FOCUS_KEY = "markdown-lens:focus";
 const FONT_SIZE_KEY = "markdown-lens:font-size";
 const WRAP_KEY = "markdown-lens:wrap";
-const PDF_SETTINGS_KEY = "markdown-lens:pdf-settings";
 
 type TableEditorState = { mode: "insert" | "edit"; from: number; to: number; table?: TableModel };
 type DiffState = { leftId?: string; rightId?: string };
@@ -295,7 +265,6 @@ export function MarkdownLensApp() {
   const [renameTarget, setRenameTarget] = useState<DocumentRecord | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<DocumentRecord | null>(null);
-  const [ocrTarget, setOcrTarget] = useState<{ file: File; message: string } | null>(null);
   const [showTrash, setShowTrash] = useState(false);
   const [documentsOpen, setDocumentsOpen] = useState(true);
   const [outlineOpen, setOutlineOpen] = useState(true);
@@ -317,7 +286,6 @@ export function MarkdownLensApp() {
   const [mobilePane, setMobilePane] = useState<MobilePane>("editor");
   const [splitRatio, setSplitRatio] = useState(50);
   const [cursorStore] = useState(createCursorStore);
-  const [jobs, setJobs] = useState<ImportJob[]>([]);
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandSearch, setCommandSearch] = useState("");
@@ -326,9 +294,6 @@ export function MarkdownLensApp() {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const [shareLink, setShareLink] = useState<ShareLinkPreview | null>(null);
-  const [pendingShareFragment, setPendingShareFragment] = useState<ShareFragmentPreview | null>(null);
-  const [pendingSharedMarkdown, setPendingSharedMarkdown] = useState<string | null>(null);
   const [notice, setNotice] = useState<ToastNotice | null>(null);
   const [applyServiceWorkerUpdate, setApplyServiceWorkerUpdate] = useState<(() => void) | null>(null);
   const [workspaceStorage, setWorkspaceStorage] = useState<WorkspaceStorageStatus>({
@@ -346,8 +311,6 @@ export function MarkdownLensApp() {
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
-  const abortControllers = useRef(new Map<string, AbortController>());
-  const ocrResolution = useRef<((useOcr: boolean) => void) | null>(null);
   const editorActions = useRef<MarkdownEditorActions | null>(null);
   const openTableEditorRef = useRef<() => void>(() => undefined);
   /** A `?tool=` deep link waiting for the workspace to finish loading. */
@@ -523,6 +486,51 @@ export function MarkdownLensApp() {
     )));
   }, [activeDocument]);
 
+  const {
+    downloadMarkdown,
+    downloadMarkdownExport,
+    saveAndDownload,
+    exportHtml,
+    exportDocx,
+    printDocument,
+    copyAsRichText,
+    downloadWorkspaceBackup,
+    exportAllDocuments,
+    exportDocumentBundle,
+  } = useExports({
+    markdown,
+    activeDocument,
+    persistActiveDraft,
+    visiblePreview,
+    onExported: noteSuccessfulExport,
+    notify: setNotice,
+  });
+
+  const {
+    shareLink,
+    setShareLink,
+    pendingSharedMarkdown,
+    receiveShareFragment,
+    prepareShareLink,
+    copyShareLink,
+    openSharedDocument,
+    dismissSharedDocument,
+  } = useShareLinks({
+    markdown,
+    activeDocument,
+    persistActiveDraft,
+    downloadMarkdown,
+    openDocument(document) {
+      setDocuments((current) => [document, ...current]);
+      setActiveId(document.id);
+      setMarkdown(document.markdown);
+      setMobilePane("editor");
+    },
+    closeExportMenu: () => setExportOpen(false),
+    onExported: noteSuccessfulExport,
+    notify: setNotice,
+  });
+
   useEffect(() => {
     persistActiveDraftRef.current = persistActiveDraft;
   }, [persistActiveDraft]);
@@ -590,13 +598,7 @@ export function MarkdownLensApp() {
       if (cancelled) return;
       const records = await listDocuments({ includeDeleted: true });
       if (cancelled) return;
-      try {
-        const sharedFragment = inspectShareFragment(window.location.hash);
-        setPendingShareFragment(sharedFragment);
-      } catch (error) {
-        setNotice({ message: error instanceof Error ? error.message : "The shared document could not be opened.", tone: "error" });
-        clearShareFragment();
-      }
+      receiveShareFragment();
       if (cancelled) return;
       const example = consumePendingExample();
       let openedRecords = records;
@@ -629,7 +631,7 @@ export function MarkdownLensApp() {
       cancelled = true;
       unsubscribe();
     };
-  }, []);
+  }, [receiveShareFragment]);
 
   useEffect(() => {
     setOnline(navigator.onLine);
@@ -647,20 +649,6 @@ export function MarkdownLensApp() {
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("beforeinstallprompt", handleInstall);
     };
-  }, []);
-
-  useEffect(() => {
-    const handleSharedFragment = () => {
-      try {
-        const sharedFragment = inspectShareFragment(window.location.hash);
-        setPendingShareFragment(sharedFragment);
-      } catch (error) {
-        setNotice({ message: error instanceof Error ? error.message : "The shared document could not be opened.", tone: "error" });
-        clearShareFragment();
-      }
-    };
-    window.addEventListener("hashchange", handleSharedFragment);
-    return () => window.removeEventListener("hashchange", handleSharedFragment);
   }, []);
 
   useEffect(() => {
@@ -940,150 +928,27 @@ export function MarkdownLensApp() {
     setActiveId(copy.id);
   }, [activeId, persistActiveDraft]);
 
-  const importFiles = useCallback(async (files: File[]) => {
-    if (!readyRef.current) {
-      addPendingImports(files);
-      return;
-    }
-    for (const file of files) {
-      const id = createId();
-      const controller = new AbortController();
-      abortControllers.current.set(id, controller);
-      setJobs((current) => [...current, { id, fileName: file.name, file, state: "queued" }]);
-      try {
-        if (controller.signal.aborted) throw new ConverterError("cancelled", "Conversion was cancelled.");
-        const askForOcr = (message: string) => new Promise<boolean>((resolve) => {
-          if (controller.signal.aborted) {
-            resolve(false);
-            return;
-          }
-          const onAbort = () => {
-            ocrResolution.current = null;
-            setOcrTarget(null);
-            resolve(false);
-          };
-          controller.signal.addEventListener("abort", onAbort, { once: true });
-          ocrResolution.current = (value) => {
-            controller.signal.removeEventListener("abort", onAbort);
-            resolve(value);
-          };
-          setOcrTarget({ file, message });
-        });
-        const isImage = file.type.startsWith("image/");
-        const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
-        // PDFs are read first; the converter asks for OCR only if it finds scanned pages.
-        let useOcr: boolean | undefined = isImage
-          ? await askForOcr(`Run English OCR on “${file.name}”? The image stays in this browser and is not uploaded.`)
-          : isPdf ? undefined : false;
-        if (controller.signal.aborted) throw new ConverterError("cancelled", "Conversion was cancelled.");
-        setJobs((current) => current.map((job) => (job.id === id ? { ...job, state: "running" } : job)));
-        const convert = () => convertLocalFile(
-          file,
-          { ocr: useOcr, tableMode: "html-fallback" },
-          {
-            signal: controller.signal,
-            onProgress(progress) {
-              setJobs((current) => current.map((job) => (job.id === id ? { ...job, progress } : job)));
-            },
-          },
-        );
-        let result: ConversionResult;
-        try {
-          result = await convert();
-        } catch (error) {
-          if (!(error instanceof ConverterError && error.code === "ocr-required")) throw error;
-          setJobs((current) => current.map((job) => (job.id === id ? { ...job, state: "queued", progress: undefined } : job)));
-          useOcr = await askForOcr(
-            `${error.message} Run English OCR on “${file.name}”? The PDF stays in this browser and is not uploaded. OCR takes a few seconds per page.`,
-          );
-          if (controller.signal.aborted) throw new ConverterError("cancelled", "Conversion was cancelled.");
-          setJobs((current) => current.map((job) => (job.id === id ? { ...job, state: "running" } : job)));
-          result = await convert();
-        }
-        const results = result.children?.length ? result.children : [result];
-        let lastDocument: DocumentRecord | null = null;
-        for (const converted of results) lastDocument = await persistConversion(converted);
-        await refreshDocuments();
-        if (lastDocument) {
-          setActiveId(lastDocument.id);
-          setMarkdown(lastDocument.markdown);
-          setMobilePane("preview");
-        }
-        setJobs((current) => current.map((job) => (job.id === id ? { ...job, state: "completed" } : job)));
-        const storage = starStorage();
-        if (storage) {
-          const warned = results.some((converted) => converted.warnings.length > 0);
-          if (recordConversionAndShouldAsk(storage, { eligible: !warned && noticeToneRef.current !== "error" })) {
-            setNotice(starNotice(STAR_CONVERSION_MESSAGE));
-          }
-        }
-      } catch (error) {
-        const cancelled = error instanceof ConverterError && error.code === "cancelled";
-        setJobs((current) =>
-          current.map((job) =>
-            job.id === id
-              ? {
-                  ...job,
-                  state: cancelled ? "cancelled" : "failed",
-                  error: error instanceof Error ? error.message : "Conversion failed.",
-                  failure: importFailureKind(error),
-                }
-              : job,
-          ),
-        );
-        if (!cancelled) {
-          // The job list sits in the Documents panel, which may be closed or off screen on mobile.
-          const reason = error instanceof Error ? error.message : "Conversion failed.";
-          setNotice({ message: reason.includes(file.name) ? reason : `Couldn’t open “${file.name}”. ${reason}`, tone: "error" });
-        }
-      } finally {
-        abortControllers.current.delete(id);
-      }
-    }
-  }, [refreshDocuments]);
+  const openImportedDocument = useCallback((document: DocumentRecord) => {
+    setActiveId(document.id);
+    setMarkdown(document.markdown);
+    setMobilePane("preview");
+  }, []);
 
+  const noteConversion = useCallback(({ warned }: { warned: boolean }) => {
+    const storage = starStorage();
+    if (storage && recordConversionAndShouldAsk(storage, { eligible: !warned && noticeToneRef.current !== "error" })) {
+      setNotice(starNotice(STAR_CONVERSION_MESSAGE));
+    }
+  }, []);
+
+  const { jobs, ocrTarget, importFiles, answerOcr, cancelJob, clearFinishedJobs } = useImports({
+    readyRef,
+    refreshDocuments,
+    openDocument: openImportedDocument,
+    onConverted: noteConversion,
+    notify: setNotice,
+  });
   importFilesRef.current = importFiles;
-
-  async function persistConversion(result: ConversionResult) {
-    const duration = Number(result.statistics.durationMs ?? 0);
-    const completedAt = Date.now();
-    const document = createDocumentRecord({
-      title: result.title,
-      markdown: result.markdown,
-      source: result.source,
-      conversion: {
-        converterId: result.converterId,
-        startedAt: completedAt - duration,
-        completedAt,
-        warnings: result.warnings,
-        omitted: result.omitted,
-        statistics: result.statistics,
-        usedOcr: result.usedOcr,
-      },
-    });
-    const assets = result.assets.map((asset) => ({ ...asset, id: createId(), documentId: document.id }));
-    document.assetIds = assets.map((asset) => asset.id);
-    await addDocumentWithAssets(document, assets);
-    return document;
-  }
-
-  function downloadMarkdown() {
-    if (!markdown.trim()) return false;
-    downloadBlob(new Blob([markdown], { type: "text/markdown;charset=utf-8" }), `${toFileName(activeDocument?.title ?? getDocumentTitle(markdown))}.md`);
-    return true;
-  }
-
-  function downloadMarkdownExport() {
-    if (downloadMarkdown()) noteSuccessfulExport();
-  }
-
-  async function saveAndDownload() {
-    const saved = await persistActiveDraft();
-    if (!saved) return;
-    if (markdown.trim()) downloadMarkdown();
-    setNotice({ message: markdown.trim() ? "Saved on this device. Downloaded a copy." : "Saved on this device.", tone: "success" });
-    if (markdown.trim()) noteSuccessfulExport();
-  }
 
   /** Cmd/Ctrl+S: write to the linked file where the browser allows it, otherwise download a copy. */
   async function saveDocumentToDisk() {
@@ -1100,7 +965,7 @@ export function MarkdownLensApp() {
     const assets = files.map((file) => ({
       id: createId(),
       documentId: activeDocument.id,
-      name: getUniqueAssetFileName(file.name || "pasted-image.png", usedNames),
+      name: safeAssetFileName(file.name || "pasted-image.png", usedNames),
       mimeType: file.type || "image/png",
       blob: file,
     }));
@@ -1175,17 +1040,6 @@ export function MarkdownLensApp() {
     return pickVisiblePreview(previewRef.current, mobilePreviewRef.current);
   }
 
-  async function exportHtml() {
-    const preview = visiblePreview();
-    if (!preview) return;
-    const html = buildStandaloneHtmlDocument({
-      title: activeDocument?.title ?? getDocumentTitle(markdown),
-      bodyHtml: await prepareStandaloneBodyHtml(preview),
-    });
-    downloadBlob(new Blob([html], { type: "text/html;charset=utf-8" }), `${toFileName(activeDocument?.title ?? "document")}.html`);
-    noteSuccessfulExport();
-  }
-
   async function copyMarkdown() {
     await navigator.clipboard.writeText(markdown);
     setNotice({ message: "Markdown copied.", tone: "success" });
@@ -1251,155 +1105,9 @@ export function MarkdownLensApp() {
     actions.replaceRange(state.from, state.to, `${prefix}${tableMarkdown}${suffix}`);
   }
 
-  async function exportDocx() {
-    const title = activeDocument?.title ?? getDocumentTitle(markdown);
-    try {
-      const [{ markdownToDocx }, assets] = await Promise.all([
-        import("@/lib/export/markdown-to-docx"),
-        activeDocument ? getDocumentAssets(activeDocument.id, activeDocument.assetIds) : Promise.resolve([]),
-      ]);
-      const images: Record<string, { data: Uint8Array; mimeType: string }> = {};
-      for (const asset of assets) {
-        images[`assets/${asset.name}`] = { data: new Uint8Array(await asset.blob.arrayBuffer()), mimeType: asset.mimeType };
-      }
-      const pageSize = readPdfSettings().paperSize === "a4" ? "a4" : "letter";
-      downloadBlob(await markdownToDocx(markdown, { title, images, pageSize }), `${toFileName(title)}.docx`);
-      noteSuccessfulExport();
-    } catch {
-      setNotice({ message: "The Word document could not be created.", tone: "error" });
-    }
-  }
-
-  async function printPdf(settings: PdfSettings) {
+  function printPdf(settings: PdfSettings) {
     setPdfDialogOpen(false);
-    writeLocalPreference(PDF_SETTINGS_KEY, JSON.stringify(settings));
-    const preview = visiblePreview();
-    if (!preview) return;
-    const title = activeDocument?.title ?? getDocumentTitle(markdown);
-    try {
-      const html = buildPrintDocument({
-        title,
-        bodyHtml: await preparePrintBodyHtml(preview),
-        settings,
-        extraCss: collectDocumentCss(),
-      });
-      await printHtmlDocument(html, { title, contentWidthMm: pdfContentWidthMm(settings) });
-      noteSuccessfulExport();
-    } catch {
-      setNotice({ message: "The print dialog could not be opened.", tone: "error" });
-    }
-  }
-
-  function copyAsRichText() {
-    const preview = visiblePreview();
-    if (!preview) return;
-    copyRichText(preview, markdown).then(() => {
-      setNotice({ message: "Copied as rich text. Paste into Docs, Gmail, Notion or Word.", tone: "success" });
-      noteSuccessfulExport();
-    }, () => {
-      setNotice({ message: "Rich text could not be copied. Check browser clipboard permissions.", tone: "error" });
-    });
-  }
-
-  function prepareShareLink() {
-    const assessment = assessShareLink(markdown);
-    setExportOpen(false);
-    if (!assessment.ok) {
-      downloadMarkdown();
-      setNotice({ message: "This document is too large for a share link. Downloaded a Markdown file instead.", tone: "info" });
-      return;
-    }
-    const url = `${location.origin}${location.pathname}${assessment.fragment}`;
-    setShareLink({ url, length: url.length });
-  }
-
-  async function copyShareLink() {
-    if (!shareLink) return;
-    try {
-      await navigator.clipboard.writeText(shareLink.url);
-      setShareLink(null);
-      setNotice({ message: "Share link copied. Anyone with the URL can read this document.", tone: "success" });
-      noteSuccessfulExport();
-    } catch {
-      setNotice({ message: "The share link could not be copied. Check browser clipboard permissions.", tone: "error" });
-    }
-  }
-
-  // A share link arrived: decode it (bounded, text only, nothing rendered) so one
-  // dialog can show what it is. It becomes a document only if the user opens it.
-  useEffect(() => {
-    if (pendingShareFragment === null) return;
-    setShareLink(null);
-    try {
-      const sharedMarkdown = readShareFragment(pendingShareFragment.fragment);
-      if (sharedMarkdown === null) throw new Error("This Markdown Lens share link is malformed.");
-      setPendingSharedMarkdown(sharedMarkdown);
-    } catch (error) {
-      setNotice({ message: error instanceof Error ? error.message : "The shared document could not be opened.", tone: "error" });
-      clearShareFragment();
-    }
-    setPendingShareFragment(null);
-  }, [pendingShareFragment]);
-
-  async function openSharedDocument() {
-    if (pendingSharedMarkdown === null) return;
-    try {
-      if (!(await persistActiveDraft()) && activeDocument) return;
-      const shared = createDocumentRecord({
-        title: getDocumentTitle(pendingSharedMarkdown),
-        markdown: pendingSharedMarkdown,
-      });
-      await addDocument(shared);
-      setDocuments((current) => [shared, ...current]);
-      setActiveId(shared.id);
-      setMarkdown(shared.markdown);
-      setMobilePane("editor");
-      setPendingSharedMarkdown(null);
-      clearShareFragment();
-      setNotice({ message: "Shared document opened as a new local document.", tone: "success" });
-    } catch {
-      setNotice({ message: "The shared document could not be saved locally.", tone: "error" });
-    }
-  }
-
-  function dismissSharedDocument() {
-    setPendingSharedMarkdown(null);
-    clearShareFragment();
-  }
-
-  async function downloadWorkspaceBackup() {
-    if (!(await persistActiveDraft()) && activeDocument) return;
-    const backup = await exportWorkspace();
-    downloadBlob(
-      new Blob([JSON.stringify(backup)], { type: "application/json" }),
-      `markdown-lens-workspace-${new Date().toISOString().slice(0, 10)}.markdownlens.json`,
-    );
-  }
-
-  /** Every document as a .md file in one ZIP, each with its images in assets/<document>/. */
-  async function exportAllDocuments() {
-    if (!(await persistActiveDraft()) && activeDocument) return;
-    const records = await listDocuments();
-    if (!records.length) {
-      setNotice({ message: "There are no documents to export yet.", tone: "info" });
-      return;
-    }
-    const { buildMarkdownZip } = await import("@/lib/batch-export");
-    const documents = await Promise.all(
-      records.map(async (record) => ({
-        sourcePath: `${toFileName(record.title)}.md`,
-        title: record.title,
-        markdown: record.markdown,
-        assets: record.assetIds.length ? await getDocumentAssets(record.id, record.assetIds) : [],
-      })),
-    );
-    const { bytes } = await buildMarkdownZip(documents, [], { linkStyle: "markdown", frontMatter: false, report: false });
-    downloadBlob(
-      new Blob([bytes as BlobPart], { type: "application/zip" }),
-      `markdown-lens-documents-${new Date().toISOString().slice(0, 10)}.zip`,
-    );
-    setNotice({ message: `Exported ${records.length} document${records.length === 1 ? "" : "s"} as Markdown.`, tone: "success" });
-    noteSuccessfulExport();
+    return printDocument(settings);
   }
 
   /** Saves batch conversions as workspace documents, keeping the open document open. */
@@ -1407,27 +1115,6 @@ export function MarkdownLensApp() {
     for (const result of results) await persistConversion(result);
     await refreshDocuments();
     setNotice({ message: `Added ${results.length} converted document${results.length === 1 ? "" : "s"} to Documents.`, tone: "success" });
-  }
-
-  async function exportDocumentBundle() {
-    if (!activeDocument) return;
-    const [{ zipSync, strToU8 }, assets] = await Promise.all([
-      import("fflate"),
-      getDocumentAssets(activeDocument.id, activeDocument.assetIds),
-    ]);
-    const entries: Record<string, Uint8Array> = {
-      [`${toFileName(activeDocument.title)}.md`]: strToU8(markdown),
-    };
-    const usedAssetNames = new Set<string>();
-    for (const asset of assets) {
-      const fileName = getUniqueAssetFileName(asset.name, usedAssetNames);
-      entries[`assets/${fileName}`] = new Uint8Array(await asset.blob.arrayBuffer());
-    }
-    downloadBlob(
-      new Blob([zipSync(entries)], { type: "application/zip" }),
-      `${toFileName(activeDocument.title)}-bundle.zip`,
-    );
-    noteSuccessfulExport();
   }
 
   async function restoreWorkspace(file: File) {
@@ -1928,7 +1615,7 @@ export function MarkdownLensApp() {
               Try a sample PDF
             </button>
           </div>
-          <ImportJobs jobs={jobs} onCancel={(id) => abortControllers.current.get(id)?.abort()} onRetry={(file) => void importFiles([file])} onShowFormats={() => setFormatGuideOpen(true)} onClear={() => setJobs((current) => current.filter((job) => job.state === "running" || job.state === "queued"))} />
+          <ImportJobs jobs={jobs} onCancel={cancelJob} onRetry={(file) => void importFiles([file])} onShowFormats={() => setFormatGuideOpen(true)} onClear={clearFinishedJobs} />
         </aside>
 
         <main id="main" ref={centralRef} className={cn("flex min-w-0 flex-1 flex-col", mobilePane === "documents" || mobilePane === "outline" ? "hidden lg:flex" : "flex")}>
@@ -2303,7 +1990,7 @@ export function MarkdownLensApp() {
       ) : null}
       {renameTarget ? <RenameDialog value={renameValue} onChange={setRenameValue} onSubmit={() => void submitRename()} onClose={() => setRenameTarget(null)} /> : null}
       {deleteTarget ? <ConfirmDialog title="Delete document permanently?" message={`“${deleteTarget.title}” cannot be recovered after deletion.`} confirmLabel="Delete permanently" onConfirm={() => void confirmDeleteForever()} onClose={() => setDeleteTarget(null)} /> : null}
-      {ocrTarget ? <ConfirmDialog title="Run local OCR?" message={ocrTarget.message} confirmLabel="Run OCR" onConfirm={() => { ocrResolution.current?.(true); ocrResolution.current = null; setOcrTarget(null); }} onClose={() => { ocrResolution.current?.(false); ocrResolution.current = null; setOcrTarget(null); }} /> : null}
+      {ocrTarget ? <ConfirmDialog title="Run local OCR?" message={ocrTarget.message} confirmLabel="Run OCR" onConfirm={() => answerOcr(true)} onClose={() => answerOcr(false)} /> : null}
     </div>
   );
 }
@@ -2376,18 +2063,6 @@ function DocumentListEmpty({ showTrash, query, onCreate, onOpen }: { showTrash: 
         <button type="button" onClick={onOpen} className={cn("flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border bg-panel px-3 text-xs font-medium transition-colors hover:border-foreground/20", focusRing)}><FileUp aria-hidden="true" className="h-3.5 w-3.5" />Open or convert</button>
       </div>
     </EmptyState>
-  );
-}
-
-function DialogHeader({ titleId, title, description, closeLabel, onClose }: { titleId: string; title: string; description?: React.ReactNode; closeLabel?: string; onClose?: () => void }) {
-  return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="min-w-0">
-        <h2 id={titleId} className="text-lg font-semibold tracking-[-0.02em]">{title}</h2>
-        {description ? <p className="mt-1 text-sm leading-6 text-muted-foreground">{description}</p> : null}
-      </div>
-      {closeLabel && onClose ? <IconButton icon={X} label={closeLabel} onClick={onClose} className="-mr-2 -mt-1.5" /> : null}
-    </div>
   );
 }
 
@@ -2564,101 +2239,6 @@ function ConversionWarningBanner({ count, onReview, onDismiss }: { count: number
   );
 }
 
-function ImportJobs({ jobs, onCancel, onRetry, onShowFormats, onClear }: { jobs: ImportJob[]; onCancel: (id: string) => void; onRetry: (file: File) => void; onShowFormats: () => void; onClear: () => void }) {
-  if (!jobs.length) return (
-    <div className="mx-2 mb-2 flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-4 py-4 text-center text-[11px] leading-4 text-muted-foreground" role="status">
-      <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-accent-soft text-accent"><FileUp className="h-3.5 w-3.5" /></span>
-      Drop supported files anywhere to import
-    </div>
-  );
-  const finished = jobs.some((job) => job.state === "completed" || job.state === "failed" || job.state === "cancelled");
-  return (
-    <div className="border-t border-border p-2">
-      <ul className="max-h-48 space-y-1.5 overflow-y-auto rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" aria-label="Conversion jobs" tabIndex={0}>
-        {jobs.map((job) => {
-          const percent = conversionProgressPercent(job.progress);
-          // A finished job reports its outcome, not the last progress message it happened to emit.
-          const status = job.error ?? (job.state === "running" ? job.progress?.message : undefined) ?? jobStateLabel(job.state);
-          return (
-            <li key={job.id} className={cn("rounded-lg border bg-panel p-2.5", job.state === "failed" ? "border-danger/30" : "border-border")}>
-              <div className="flex items-center gap-2 text-xs">
-                {job.state === "completed" ? (
-                  <span aria-hidden="true" className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-accent-soft text-accent"><Check className="h-3 w-3" /></span>
-                ) : job.state === "failed" ? (
-                  <span aria-hidden="true" className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-danger/10 text-danger"><CircleAlert className="h-3 w-3" /></span>
-                ) : job.state === "running" ? (
-                  <span aria-hidden="true" className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-muted text-accent"><Loader2 className="h-3 w-3 animate-spin" /></span>
-                ) : (
-                  <span aria-hidden="true" className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"><FileText className="h-3 w-3" /></span>
-                )}
-                <span className="min-w-0 flex-1 truncate font-medium">{job.fileName}</span>
-                {job.state === "running" || job.state === "queued" ? (
-                  <button type="button" onClick={() => onCancel(job.id)} aria-label={`Cancel conversion of ${job.fileName}`} className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-                    <X aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                ) : null}
-              </div>
-              {job.state === "running" ? <ImportProgress fileName={job.fileName} percent={percent} /> : null}
-              <p className={cn("mt-2 line-clamp-2 text-[10px] leading-4 text-muted-foreground", job.state === "failed" && "text-danger", job.state === "completed" && "text-accent")} role="status">{status}</p>
-              {job.state === "failed" && job.failure === "unsupported" ? (
-                <button type="button" onClick={onShowFormats} className="mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-                  <FileText aria-hidden="true" className="h-3 w-3" />
-                  Supported formats
-                </button>
-              ) : null}
-              {job.state === "cancelled" || (job.state === "failed" && job.failure === "retryable") ? (
-                <button type="button" onClick={() => onRetry(job.file)} aria-label={`Retry conversion of ${job.fileName}`} className="mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-                  <RotateCcw aria-hidden="true" className="h-3 w-3" />
-                  Retry
-                </button>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-      <div className="mt-1 flex items-center justify-between gap-2 px-1 text-[10px] text-muted-foreground">
-        <span>{jobs.length} file{jobs.length === 1 ? "" : "s"}</span>
-        <button type="button" onClick={onClear} disabled={!finished} className="min-h-11 rounded-md px-2 font-medium transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent">Clear finished</button>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Retry is offered only when trying again could work: unexpected errors and
- * storage failures. A file that is unsupported, corrupt, empty, encrypted or
- * over a limit fails the same way every time.
- */
-function importFailureKind(error: unknown): ImportJob["failure"] {
-  if (!(error instanceof ConverterError)) return "retryable";
-  if (error.code === "unsupported") return "unsupported";
-  if (error.code === "storage") return "retryable";
-  return "final";
-}
-
-function jobStateLabel(state: ImportJob["state"]) {
-  if (state === "queued") return "Queued";
-  if (state === "running") return "Converting";
-  if (state === "completed") return "Done";
-  if (state === "cancelled") return "Cancelled";
-  return "Failed";
-}
-
-function ImportProgress({ fileName, percent }: { fileName: string; percent: number | null }) {
-  if (percent === null) {
-    return (
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={`Converting ${fileName}`} aria-busy="true">
-        <div className="import-progress-indeterminate h-full rounded-full bg-accent" />
-      </div>
-    );
-  }
-  return (
-    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={`Converting ${fileName}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-      <div className="h-full origin-left rounded-full bg-accent transition-transform duration-300" style={{ transform: `scaleX(${percent / 100})` }} />
-    </div>
-  );
-}
-
 function CommandPalette({ search, onSearch, commands, onClose }: { search: string; onSearch: (value: string) => void; commands: Array<{ label: string; hint?: string; action: () => void }>; onClose: () => void }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const selectedIndex = Math.min(activeIndex, Math.max(commands.length - 1, 0));
@@ -2691,138 +2271,6 @@ function FormatGuide({ onClose }: { onClose: () => void }) {
   );
 }
 
-function ConversionReportDialog({ document, onClose }: { document: DocumentRecord; onClose: () => void }) {
-  const report = document.conversion!;
-  const facts = conversionReportFacts(report);
-  return (
-    <DialogShell onClose={onClose} labelledBy="report-title" className="max-h-[80vh] max-w-xl overflow-y-auto p-6">
-      <DialogHeader titleId="report-title" title="Conversion report" description={<>{document.source?.name} · processed locally</>} closeLabel="Close conversion report" onClose={onClose} />
-      <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border text-sm">
-        {facts.map((fact, index) => (
-          <ReportFact key={fact.label} label={fact.label} value={fact.value} wide={facts.length % 2 === 1 && index === facts.length - 1} />
-        ))}
-      </dl>
-      <ReportList title="Warnings" items={conversionWarnings(report)} empty="No conversion warnings." />
-      <ReportList title="Omitted content" items={report.omitted} empty="No omitted content was reported." />
-      <p className="mt-5 text-xs leading-5 text-muted-foreground">Document conversion is structural rather than visually lossless. Review complex tables, columns, diagrams, and embedded media before publishing.</p>
-    </DialogShell>
-  );
-}
-
-function ShareLinkDialog({
-  preview,
-  onCopy,
-  onClose,
-}: {
-  preview: ShareLinkPreview;
-  onCopy: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <DialogShell onClose={onClose} labelledBy="share-link-title" className="max-w-lg p-6">
-      <DialogHeader titleId="share-link-title" title="Create share link" description="The Markdown is compressed into the URL fragment and restored entirely in the browser." closeLabel="Close share link dialog" onClose={onClose} />
-      <div className="mt-5 flex gap-3 rounded-xl border border-amber-600/30 bg-amber-500/10 p-3.5 text-sm leading-6 text-amber-950 dark:border-amber-300/25 dark:text-amber-100">
-        <TriangleAlert aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
-        <span>This link contains the full text. Pasting it into a chat or email publishes the document. Anyone with this URL can read and copy the document. Encoding is not encryption—do not use this for secrets or confidential content.</span>
-      </div>
-      <dl className="mt-4 rounded-xl border border-border bg-surface px-4 py-3 text-sm">
-        <div className="flex items-center justify-between gap-4">
-          <dt className="text-muted-foreground">URL length</dt>
-          <dd className="font-mono">{preview.length.toLocaleString()} characters</dd>
-        </div>
-      </dl>
-      <p className="mt-4 text-xs leading-5 text-muted-foreground">The document stays after the <code>#</code> in the URL. Browsers do not include URL fragments in network requests.</p>
-      <div className="mt-6 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className={dialogCancelButton}>Cancel</button>
-        <button type="button" onClick={onCopy} className={dialogConfirmButton}>Copy share link</button>
-      </div>
-    </DialogShell>
-  );
-}
-
-function SharedDocumentDialog({
-  markdown,
-  existingDocumentCount,
-  onOpen,
-  onClose,
-}: {
-  markdown: string;
-  existingDocumentCount: number;
-  onOpen: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <DialogShell onClose={onClose} labelledBy="shared-document-title" className="max-w-lg p-6">
-      <DialogHeader
-        titleId="shared-document-title"
-        title="Open shared document?"
-        description={<>This link carries a whole document. Opening it adds a new document in this browser; your {existingDocumentCount === 1 ? "other document stays" : `${existingDocumentCount.toLocaleString()} other documents stay`} as {existingDocumentCount === 1 ? "it is" : "they are"}.</>}
-        closeLabel="Close shared document dialog"
-        onClose={onClose}
-      />
-      <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border text-sm">
-        <ReportFact label="Title" value={getDocumentTitle(markdown)} />
-        <ReportFact label="Length" value={`${countWords(markdown).toLocaleString()} words`} />
-      </dl>
-      <p className="mt-4 text-xs leading-5 text-muted-foreground">Only open links from people you trust. Scripts and other unsafe content in it will not run.</p>
-      <div className="mt-6 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className={dialogCancelButton}>Cancel</button>
-        <button type="button" onClick={onOpen} className={dialogConfirmButton}>Open document</button>
-      </div>
-    </DialogShell>
-  );
-}
-
-function ReportFact({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
-  return <div className={cn("bg-panel p-3", wide && "col-span-2")}><dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">{label}</dt><dd className="mt-1 wrap-break-word font-mono text-xs">{value}</dd></div>;
-}
-
-function ReportList({ title, items, empty }: { title: string; items: string[]; empty: string }) {
-  return <section className="mt-5"><h3 className="text-sm font-semibold">{title}</h3>{items.length ? <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-muted-foreground">{items.map((item) => <li key={item}>{item}</li>)}</ul> : <p className="mt-2 text-sm text-muted-foreground">{empty}</p>}</section>;
-}
-
-function countWords(markdown: string) {
-  return markdown.trim() ? markdown.trim().split(/\s+/).length : 0;
-}
-
-function clearShareFragment() {
-  window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-}
-
-function readPdfSettings(): PdfSettings {
-  const raw = readLocalPreference(PDF_SETTINGS_KEY);
-  if (!raw) return DEFAULT_PDF_SETTINGS;
-  try {
-    return normalizePdfSettings(JSON.parse(raw));
-  } catch {
-    return DEFAULT_PDF_SETTINGS;
-  }
-}
-
-function readLocalPreference(key: string) {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writeLocalPreference(key: string, value: string) {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // IndexedDB workspace persistence is handled separately.
-  }
-}
-
-function removeLocalPreference(key: string) {
-  try {
-    window.localStorage.removeItem(key);
-  } catch {
-    // Preference storage is optional.
-  }
-}
-
 function railDisplay(desktopOpen: boolean, mobileOpen: boolean) {
   if (mobileOpen && desktopOpen) return "flex";
   if (mobileOpen) return "flex lg:hidden";
@@ -2836,10 +2284,6 @@ function RailHeader({ label, onClose }: { label: string; onClose: () => void }) 
 
 function TopButton({ icon: Icon, label, onClick, emphasis, active, expanded, controls, className, compactAtNarrow, disabled }: { icon: typeof FileText; label: string; onClick: () => void; emphasis?: boolean; active?: boolean; expanded?: boolean; controls?: string; className?: string; compactAtNarrow?: boolean; disabled?: boolean }) {
   return <button type="button" onClick={onClick} disabled={disabled} aria-label={compactAtNarrow ? label : undefined} aria-expanded={expanded} aria-controls={controls} className={cn("inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-default disabled:opacity-50", emphasis ? "bg-accent font-semibold text-accent-foreground shadow-soft hover:bg-accent/90" : "text-muted-foreground hover:bg-muted hover:text-foreground", active && !emphasis && "bg-muted text-foreground", className)}><Icon aria-hidden="true" className="h-3.5 w-3.5" /><span className={compactAtNarrow ? "max-[380px]:hidden" : undefined}>{label}</span></button>;
-}
-
-function IconButton({ icon: Icon, label, hasPopup, onClick, compact, className, disabled }: { icon: typeof FileText; label: string; hasPopup?: "dialog"; onClick: () => void; compact?: boolean; className?: string; disabled?: boolean }) {
-  return <button type="button" onClick={onClick} disabled={disabled} aria-label={label} aria-haspopup={hasPopup} title={label} className={cn("inline-flex shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50", compact ? "h-11 w-11" : "h-9 w-9", className)}><Icon aria-hidden="true" className="h-4 w-4" /></button>;
 }
 
 function MenuAction({ icon: Icon, label, detail, hasPopup, onClick }: { icon: typeof FileText; label: string; detail?: string; hasPopup?: "dialog"; onClick: () => void }) {

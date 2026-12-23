@@ -36,8 +36,10 @@ export function ServiceWorkerRegister({ onUpdate }: { onUpdate: (applyUpdate: ()
         registration = next;
         announceWaitingUpdate();
         registration.addEventListener("updatefound", () => {
-          registration?.installing?.addEventListener("statechange", () => {
-            if (registration?.installing?.state === "installed") announceWaitingUpdate();
+          // `registration.installing` is already null once the worker is installed, so keep a reference.
+          const worker = registration?.installing;
+          worker?.addEventListener("statechange", () => {
+            if (worker.state === "installed") announceWaitingUpdate();
           });
         });
         await navigator.serviceWorker.ready;

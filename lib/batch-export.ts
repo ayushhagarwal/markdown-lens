@@ -1,5 +1,5 @@
 import { zipSync, strToU8, type Zippable } from "fflate";
-import { escapeTableCell } from "@/lib/converters/helpers";
+import { escapeTableCell, safeAssetFileName } from "@/lib/converters/helpers";
 
 /**
  * Packs converted documents into one ZIP of Markdown files. Each document's
@@ -97,15 +97,24 @@ export function assetFolderName(outputPath: string) {
 const MARKDOWN_ASSET_LINK = /(!?)\[([^\]\n]*)\]\(assets\/([^)\s]+)((?:\s+"[^"\n]*")?)\)/g;
 const HTML_ASSET_SRC = /(<img\b[^>]*?\bsrc=["'])assets\/([^"']+)(["'])/gi;
 
-/** Points `assets/<name>` links at `<folder>/<name>`, in the chosen link style. */
-export function rewriteAssetLinks(markdown: string, folder: string, style: LinkStyle) {
+/**
+ * Points `assets/<name>` links at `<folder>/<name>`, in the chosen link style.
+ * `fileNames` maps an asset's name to its file name in the ZIP where the two differ.
+ */
+export function rewriteAssetLinks(
+  markdown: string,
+  folder: string,
+  style: LinkStyle,
+  fileNames: ReadonlyMap<string, string> = new Map(),
+) {
+  const targetFor = (name: string) => `${folder}/${fileNames.get(name) ?? name}`;
   return markdown
     .replace(MARKDOWN_ASSET_LINK, (_match, bang: string, text: string, name: string, title: string) => {
-      const target = `${folder}/${name}`;
+      const target = targetFor(name);
       if (style === "obsidian") return bang ? `![[${target}]]` : `[[${target}|${text || name}]]`;
       return `${bang}[${text}](${target}${title})`;
     })
-    .replace(HTML_ASSET_SRC, (_match, before: string, name: string, quote: string) => `${before}${folder}/${name}${quote}`);
+    .replace(HTML_ASSET_SRC, (_match, before: string, name: string, quote: string) => `${before}${targetFor(name)}${quote}`);
 }
 
 /** YAML front matter. Values are written as JSON strings, which YAML reads as-is. */
@@ -170,7 +179,16 @@ export async function buildMarkdownZip(
       folder = `assets/${assetFolderName(outputPath)}-${suffix}`;
     }
     usedFolders.add(`${directory}${folder}`);
-    let markdown = document.assets.length ? rewriteAssetLinks(document.markdown, folder, options.linkStyle) : document.markdown;
+    // Asset names can come from a restored backup, so they are not trusted as ZIP paths.
+    const usedAssetNames = new Set<string>();
+    const assetFiles = document.assets.map((asset) => ({ asset, fileName: safeAssetFileName(asset.name, usedAssetNames) }));
+    const fileNames = new Map<string, string>();
+    for (const { asset, fileName } of assetFiles) {
+      if (!fileNames.has(asset.name)) fileNames.set(asset.name, fileName);
+    }
+    let markdown = document.assets.length
+      ? rewriteAssetLinks(document.markdown, folder, options.linkStyle, fileNames)
+      : document.markdown;
     if (options.frontMatter && !hasFrontMatter(markdown)) {
       markdown =
         frontMatter({
@@ -181,9 +199,9 @@ export async function buildMarkdownZip(
         }) + markdown;
     }
     files[outputPath] = strToU8(markdown);
-    for (const asset of document.assets) {
+    for (const { asset, fileName } of assetFiles) {
       const bytes = new Uint8Array(await asset.blob.arrayBuffer());
-      files[`${directory}${folder}/${asset.name}`] = ALREADY_COMPRESSED.test(asset.name) ? [bytes, { level: 0 }] : bytes;
+      files[`${directory}${folder}/${fileName}`] = ALREADY_COMPRESSED.test(fileName) ? [bytes, { level: 0 }] : bytes;
     }
     entries.push({ sourcePath: document.sourcePath, outputPath, assetCount: document.assets.length, warnings: document.warnings ?? [] });
   }

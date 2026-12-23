@@ -150,6 +150,8 @@ app/
 components/
   markdown-lens-app.tsx
                     Main editor, preview, toolbar, and rendering experience
+  workspace/         Editor panels and dialogs, plus hooks for imports,
+                    exports, share links, and local files
 lib/
   pdf-import.ts      Lazy PDF.js extraction and import-state errors
   pdf-to-markdown.ts Positioned PDF text to Markdown conversion

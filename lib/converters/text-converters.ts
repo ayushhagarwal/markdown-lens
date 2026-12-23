@@ -72,7 +72,7 @@ export const htmlConverter: LocalConverter = {
     const html = await file.text();
     const markdown = await htmlToMarkdown(html);
     assertNonEmpty(markdown, "HTML");
-    const parsedTitle = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/<[^>]+>/g, "").trim();
+    const parsedTitle = htmlTitle(html);
     const title = parsedTitle || titleFromFile(file);
     const output = /^#\s+/m.test(markdown)
       ? `${markdown}\n`
@@ -87,6 +87,23 @@ export const htmlConverter: LocalConverter = {
     });
   },
 };
+
+const MAX_TITLE_SOURCE_LENGTH = 2_000;
+
+/**
+ * Text of the first `<title>`. Each step scans the file once: a single pattern for the whole
+ * element rescans from every `<title` and freezes on a file full of unclosed ones.
+ */
+export function htmlTitle(html: string) {
+  const start = html.search(/<title[\s>]/i);
+  if (start < 0) return "";
+  const open = html.indexOf(">", start);
+  if (open < 0) return "";
+  const rest = html.slice(open + 1);
+  const end = rest.search(/<\/title>/i);
+  if (end < 0) return "";
+  return rest.slice(0, Math.min(end, MAX_TITLE_SOURCE_LENGTH)).replace(/<[^>]+>/g, "").trim();
+}
 
 export const csvConverter: LocalConverter = {
   id: "csv",

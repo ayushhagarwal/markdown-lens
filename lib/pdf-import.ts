@@ -9,6 +9,7 @@ import {
 } from "@/lib/converters/types";
 import { ConverterError, throwIfAborted } from "@/lib/converters/error";
 import { createPdfOcrEngine, hasTextLayer, type PdfOcrEngine } from "@/lib/pdf-ocr";
+import { yieldToBrowser } from "@/lib/yield-to-browser";
 
 const PDF_SIZE_LIMIT_BYTES = 100 * 1024 * 1024;
 
@@ -278,8 +279,4 @@ export function formatPageList(pageNumbers: number[]) {
   }
   const joined = ranges.length > 1 ? `${ranges.slice(0, -1).join(", ")} and ${ranges.at(-1)}` : ranges[0] ?? "";
   return `${sorted.length === 1 ? "Page" : "Pages"} ${joined}`;
-}
-
-function yieldToBrowser() {
-  return new Promise<void>((resolve) => window.setTimeout(resolve, 0));
 }

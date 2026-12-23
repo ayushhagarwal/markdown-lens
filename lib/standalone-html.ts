@@ -1,3 +1,4 @@
+import { escapeHtml } from "@/lib/escape-html";
 type StandaloneHtmlOptions = {
   bodyHtml: string;
   title: string;
@@ -108,18 +109,4 @@ export function buildStandaloneHtmlDocument({
   <main>${bodyHtml}</main>
 </body>
 </html>`;
-}
-
-function escapeHtml(value: string) {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#039;",
-      })[character] ?? character,
-  );
 }

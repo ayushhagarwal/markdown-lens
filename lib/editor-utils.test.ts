@@ -3,7 +3,6 @@ import {
   getDocumentHeadings,
   getDocumentStats,
   getDocumentTitle,
-  getUniqueAssetFileName,
   toFileName,
 } from "@/lib/editor-utils";
 
@@ -14,14 +13,6 @@ describe("editor utilities", () => {
     expect(toFileName(getDocumentTitle(markdown))).toBe("release-notes");
     expect(getDocumentStats(markdown)).toMatchObject({ words: 6, characters: markdown.length, minutes: 1 });
     expect(getDocumentStats("")).toMatchObject({ words: 0, minutes: 0 });
-  });
-
-  test("creates safe, deterministic, case-insensitive unique asset filenames", () => {
-    const usedNames = new Set<string>();
-    expect(getUniqueAssetFileName("uploads/photo.png", usedNames)).toBe("photo.png");
-    expect(getUniqueAssetFileName("photo.png", usedNames)).toBe("photo-2.png");
-    expect(getUniqueAssetFileName("PHOTO.PNG", usedNames)).toBe("PHOTO-3.PNG");
-    expect(getUniqueAssetFileName("../unsafe folder/report?.pdf", usedNames)).toBe("report-.pdf");
   });
 
   test("creates duplicate-safe GitHub-compatible heading anchors", () => {

@@ -1,4 +1,5 @@
-const CACHE_VERSION = "2.0.0-1";
+// Copied to public/sw.js by build-service-worker.mjs, which replaces the version on every build.
+const CACHE_VERSION = "__BUILD_VERSION__";
 const CACHE_PREFIX = "markdown-lens-";
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-${CACHE_VERSION}`;

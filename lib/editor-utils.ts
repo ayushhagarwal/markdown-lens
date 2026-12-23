@@ -9,6 +9,7 @@ import {
   countWordsBounded,
 } from "@/lib/markdown-limits";
 import { clonePreview } from "@/lib/export/diagram-styles";
+import { blobToDataUrl } from "@/lib/bytes";
 
 export type DocumentHeading = { level: number; text: string; id: string; line: number };
 
@@ -59,29 +60,6 @@ export function toFileName(title: string) {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "") || "markdown-lens-document"
   );
-}
-
-/** Returns a safe, deterministic filename that is unique within an export. */
-export function getUniqueAssetFileName(name: string, usedNames: Set<string>) {
-  const basename = name.replace(/\\/g, "/").split("/").pop() || "asset";
-  const safeName = basename.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "asset";
-  const key = safeName.toLowerCase();
-  if (!usedNames.has(key)) {
-    usedNames.add(key);
-    return safeName;
-  }
-
-  const extensionIndex = safeName.lastIndexOf(".");
-  const stem = extensionIndex > 0 ? safeName.slice(0, extensionIndex) : safeName;
-  const extension = extensionIndex > 0 ? safeName.slice(extensionIndex) : "";
-  let suffix = 2;
-  let candidate = `${stem}-${suffix}${extension}`;
-  while (usedNames.has(candidate.toLowerCase())) {
-    suffix += 1;
-    candidate = `${stem}-${suffix}${extension}`;
-  }
-  usedNames.add(candidate.toLowerCase());
-  return candidate;
 }
 
 export function downloadBlob(blob: Blob, fileName: string) {
@@ -238,13 +216,4 @@ export async function prepareStandaloneBodyHtml(preview: HTMLElement) {
     }),
   );
   return sanitizePreviewHtml(clone);
-}
-
-function blobToDataUrl(blob: Blob) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read image."));
-    reader.readAsDataURL(blob);
-  });
 }

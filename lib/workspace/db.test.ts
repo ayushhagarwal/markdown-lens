@@ -97,7 +97,11 @@ describe("IndexedDB workspace", () => {
     expect(await getDocumentAssets(first.id, ["asset-1"])).toHaveLength(1);
     expect(await getDocumentAssets(first.id, [])).toEqual([]);
 
-    const backup = await exportWorkspace();
+    const large = await addDocument(createDocumentRecord({ title: "Large", markdown: "x".repeat(8 * 1024 * 1024 + 1) }));
+    const { backup, omittedTitles } = await exportWorkspace();
+    expect(omittedTitles).toEqual(["Large"]);
+    expect(backup.documents.some((document) => document.id === large.id)).toBe(false);
+    await permanentlyDeleteDocument(large.id);
     expect(backup.documents.some((document) => document.id === first.id)).toBe(true);
     expect(backup.assets[0].dataUrl).toMatch(/^data:text\/plain;base64,/);
 
@@ -248,6 +252,36 @@ describe("IndexedDB workspace", () => {
     expect(await getDocument(externalDocument.id)).toMatchObject({ markdown: "local" });
   });
 
+  test("keeps documents whose title, warnings or text exceed the backup limits", async () => {
+    const conversion = {
+      converterId: "pdf",
+      startedAt: 1,
+      completedAt: 2,
+      warnings: ["w".repeat(5_000)],
+      omitted: [],
+      statistics: { note: "s".repeat(5_000) },
+      usedOcr: false,
+    };
+    const added = await addDocument(createDocumentRecord({ title: "t".repeat(2_000), markdown: "added text", conversion }));
+    expect(added.title).toHaveLength(512);
+    const saved = await saveDocument({ ...added, title: "r".repeat(2_000), markdown: "saved text" });
+    expect(saved.title).toHaveLength(512);
+
+    // Records written before limits were applied on save.
+    const long = { ...createDocumentRecord({ title: "o".repeat(2_000), markdown: "older text", conversion }), id: "older-long" };
+    const large = { ...createDocumentRecord({ title: "Large", markdown: "x".repeat(8 * 1024 * 1024 + 1) }), id: "older-large" };
+    await closeWorkspaceDatabase();
+    const rawDb = await openDB(DATABASE_NAME, 3);
+    await rawDb.put("documents", long);
+    await rawDb.put("documents", large);
+    rawDb.close();
+
+    expect((await getDocument(added.id))?.markdown).toBe("saved text");
+    expect((await getDocument("older-long"))?.markdown).toBe("older text");
+    expect((await getDocument("older-large"))?.markdown).toHaveLength(large.markdown.length);
+    await permanentlyDeleteDocument("older-large");
+  });
+
   test("quarantines a legacy malformed record while preserving valid documents", async () => {
     const valid = createDocumentRecord({ title: "Still readable", markdown: "valid" });
     await addDocument(valid);
@@ -286,6 +320,40 @@ describe("IndexedDB workspace", () => {
       ]),
     );
   });
+
+  test("returns quarantined documents that are valid now, without replacing or reviving any", async () => {
+    const hidden = { ...createDocumentRecord({ title: "h".repeat(2_000), markdown: "hidden text" }), id: "hidden" };
+    const current = await addDocument(createDocumentRecord({ title: "Current", markdown: "current text" }));
+    const quarantined = (id: string, record: unknown, sourceKey: string) => ({
+      id, sourceStore: "documents", sourceKey, reason: "Too long", quarantinedAt: 1, record,
+    });
+    await closeWorkspaceDatabase();
+    const rawDb = await openDB(DATABASE_NAME, 3);
+    await rawDb.put("quarantine", quarantined("q-hidden", hidden, "hidden"));
+    await rawDb.put("quarantine", quarantined("q-old", { ...current, markdown: "old text" }, current.id));
+    await rawDb.put("quarantine", quarantined("q-bad", { ...hidden, id: "bad", title: 42 }, "bad"));
+    rawDb.close();
+
+    await initializeWorkspace();
+    expect(await getDocument("hidden")).toMatchObject({ markdown: "hidden text" });
+    expect((await getDocument(current.id))?.markdown).toBe("current text");
+    expect(await getDocument("bad")).toBeUndefined();
+
+    // Deleting a document for good also removes its quarantined copy.
+    await permanentlyDeleteDocument(current.id);
+    await permanentlyDeleteDocument("hidden");
+    await initializeWorkspace();
+    expect(await getDocument(current.id)).toBeUndefined();
+    expect(await getDocument("hidden")).toBeUndefined();
+
+    await closeWorkspaceDatabase();
+    const inspectDb = await openDB(DATABASE_NAME, 3);
+    const left = (await inspectDb.getAll("quarantine")).map((entry) => entry.id);
+    inspectDb.close();
+    expect(left).toContain("q-bad");
+    expect(left).not.toContain("q-old");
+    expect(left).not.toContain("q-hidden");
+  });
 });
 
 test("falls back to a usable in-memory workspace when IndexedDB is blocked", async () => {
@@ -310,7 +378,7 @@ test("falls back to a usable in-memory workspace when IndexedDB is blocked", asy
     const document = createDocumentRecord({ title: "Session draft", markdown: "still editable" });
     await fallback.addDocument(document);
     expect(await fallback.getDocument(document.id)).toMatchObject({ markdown: "still editable" });
-    expect((await fallback.exportWorkspace()).documents.some((item) => item.id === document.id)).toBe(true);
+    expect((await fallback.exportWorkspace()).backup.documents.some((item) => item.id === document.id)).toBe(true);
   } finally {
     Object.defineProperty(globalThis, "indexedDB", {
       configurable: true,

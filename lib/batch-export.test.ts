@@ -112,3 +112,27 @@ test("builds a ZIP with Markdown, per-document images and a report", async () =>
   expect(strFromU8(files["notes.md"])).toBe("---\ntitle: Mine\n---\n\nBody\n");
   expect(entries.map((entry) => entry.outputPath)).toEqual(["docs/Plan.md", "docs/plan-2.md", "notes.md"]);
 });
+
+test("asset names cannot place files outside the document's image folder", async () => {
+  const { bytes } = await buildMarkdownZip(
+    [
+      {
+        sourcePath: "note.md",
+        title: "Note",
+        markdown: "![A](assets/../../../evil.sh)\n![B](assets/chart.png)\n",
+        assets: ["../../../evil.sh", "..", "chart.png", "Chart.png"].map((name) => ({ name, blob: png() })),
+      },
+    ],
+    [],
+    { linkStyle: "markdown", frontMatter: false, report: false },
+  );
+  const files = unzipSync(bytes);
+  expect(Object.keys(files).sort()).toEqual([
+    "assets/note/Chart-2.png",
+    "assets/note/asset",
+    "assets/note/chart.png",
+    "assets/note/evil.sh",
+    "note.md",
+  ]);
+  expect(strFromU8(files["note.md"])).toBe("![A](assets/note/evil.sh)\n![B](assets/note/chart.png)\n");
+});

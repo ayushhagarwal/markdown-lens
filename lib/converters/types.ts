@@ -10,7 +10,6 @@ export type ConverterProgress = {
 export type ConversionOptions = {
   ocr?: boolean;
   includeHiddenSheets?: boolean;
-  tableMode?: "gfm" | "html-fallback";
 };
 
 export type ConversionContext = {

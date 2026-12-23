@@ -1,4 +1,5 @@
 import type { ConversionReport } from "@/lib/workspace/types";
+import { formatBytes } from "@/lib/bytes";
 
 /**
  * Before 2.2.1 every PDF carried this note as a warning, so every PDF showed a
@@ -57,12 +58,6 @@ function formatStatistic(key: string, value: number | string | boolean) {
   if (key === "durationMs") return value < 1000 ? `${Math.max(0, Math.round(value))} ms` : `${(value / 1000).toFixed(1)} s`;
   if (key === "expandedBytes") return formatBytes(value);
   return value.toLocaleString("en-US");
-}
-
-function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function sentenceCase(key: string) {

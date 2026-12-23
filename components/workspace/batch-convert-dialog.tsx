@@ -19,6 +19,7 @@ import type { ConversionResult } from "@/lib/converters/types";
 import { downloadBlob } from "@/lib/editor-utils";
 import { WORKSPACE_IMPORT_ACCEPT } from "@/lib/import-accept";
 import { cn } from "@/lib/utils";
+import { formatBytes } from "@/lib/bytes";
 
 const focusRing = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
 const pickButton = cn(
@@ -103,7 +104,7 @@ export function BatchConvertDialog({
         const result = await convertLocalFile(
           file,
           // false, not undefined: a batch must not stop to ask about each scanned PDF.
-          { ocr: settings.ocr, tableMode: "html-fallback" },
+          { ocr: settings.ocr },
           { signal: abort.signal, onProgress: (progress) => update(index, { message: progress.message }) },
         );
         const parts = result.children?.length ? result.children : [result];
@@ -329,10 +330,4 @@ function zipName(files: readonly File[]) {
   const folders = new Set(files.map((file) => batchSourcePath(file).split("/")).filter((parts) => parts.length > 1).map((parts) => parts[0]));
   const base = folders.size === 1 ? [...folders][0] : "markdown-lens-export";
   return `${base.replace(/[\\/:*?"<>|]/g, "-")}-markdown.zip`;
-}
-
-function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
