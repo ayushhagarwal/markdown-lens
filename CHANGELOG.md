@@ -6,6 +6,7 @@ All notable Markdown Lens changes are documented here.
 
 ### Added
 
+- Jupyter notebooks: open an `.ipynb` file to get its text, code and saved outputs as Markdown. Tables become Markdown tables, plots and pasted images are kept as document images, and math output becomes `$$` blocks. The code is never run. Also in batch convert and ZIP import, with a page at `/jupyter-to-markdown`.
 - OCR in 10 languages: English, Chinese (Simplified), French, German, Hindi, Italian, Japanese, Korean, Portuguese and Spanish, for scanned PDFs, images and batch conversion. Choose the language when you run OCR; it is remembered for next time. Each language downloads from this site the first time it is used, and nothing is uploaded.
 
 ### Changed

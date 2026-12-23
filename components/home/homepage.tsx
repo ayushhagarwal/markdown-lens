@@ -123,7 +123,7 @@ export function Homepage() {
                 <p className="mt-6 text-lg leading-8 text-muted-foreground">
                   Markdown Lens is a free, open-source Markdown editor that also converts documents to Markdown. You can
                   write with a live GitHub-style preview, or open a PDF, Word, PowerPoint, Excel, HTML, CSV, JSON, XML,
-                  EPUB, ZIP, or image file and get editable Markdown back. Everything runs in your browser: files are not
+                  EPUB, Jupyter, ZIP, or image file and get editable Markdown back. Everything runs in your browser: files are not
                   uploaded, and no account is needed.
                 </p>
                 <Link href="/about" className="link-underline mt-6 inline-flex items-center gap-1.5">

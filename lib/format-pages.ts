@@ -415,6 +415,78 @@ export const formatPages = {
       { href: "/pdf-to-markdown", title: "PDF to Markdown converter", description: "Extract selectable PDF text into editable Markdown." },
     ],
   },
+  jupyter: {
+    path: "/jupyter-to-markdown",
+    title: "Jupyter notebook to Markdown converter",
+    extensions: "IPYNB",
+    summary: "Open an .ipynb notebook to get one Markdown document: text cells as they are, code cells as highlighted code blocks, and the saved output under each cell, with tables as Markdown tables and plots as images. It needs no Python and the notebook never leaves your browser.",
+    description: "Markdown Lens reads the outputs already saved in the notebook. It never runs the code.",
+    preserves: [
+      "Markdown cells, including math, tables, and pasted images",
+      "Code cells, highlighted in the notebook’s language",
+      "Printed output and error messages, without terminal color codes",
+      "pandas and other HTML tables, as Markdown tables",
+      "Plots saved as PNG or JPEG, as local document assets",
+      "LaTeX output, such as SymPy results, as math blocks",
+    ],
+    limitations: [
+      "Interactive output such as Plotly charts, maps, and widgets is left out, and the conversion report says so.",
+      "SVG plots are left out; save plots as PNG to keep them.",
+      "Images linked from separate files beside the notebook are not included.",
+      "Text output longer than 50,000 characters is shortened.",
+      "Code is never run, so cells without saved output show only their code.",
+      "Notebooks in the format used before 2015 must be saved again in Jupyter first.",
+    ],
+    steps: ["Choose an .ipynb file.", "Cells and their saved outputs are converted in order.", "Review the Markdown and export it, with its images if there are any."],
+    sample: {
+      heading: "Example: a Jupyter notebook converted to Markdown",
+      fileName: "sales.ipynb",
+      sourceLabel: "Notebook with four cells",
+      sourceLines: [
+        "Markdown cell: # Quarterly sales",
+        "Code cell: df, showing a pandas table of two regions",
+        "Code cell: print(df[\"Q3\"].sum()), printing 259",
+        "Code cell: df.plot.bar(), showing a plot",
+      ],
+      markdown: "# Quarterly sales\n\n```python\ndf\n```\n\n|  | Region | Q3 |\n| --- | --- | --- |\n| 0 | Europe | 138 |\n| 1 | Asia | 121 |\n\n```python\nprint(df[\"Q3\"].sum())\n```\n\n```text\n259\n```\n\n```python\ndf.plot.bar()\n```\n\n![Output of code cell 3](assets/output-3.png)",
+      note: "This is the exact output Markdown Lens produces for this notebook. Without a top-level heading in the notebook, the file name becomes the title.",
+    },
+    sections: [
+      {
+        heading: "How to convert an .ipynb file to Markdown",
+        ordered: true,
+        list: [
+          "Run the notebook and save it, so the outputs you want are stored in the file. In Google Colab, choose File → Download → Download .ipynb.",
+          "Drop the .ipynb file on this page. Conversion starts in your browser; nothing is uploaded.",
+          "Check the result beside the live preview and delete any cells you do not want to share.",
+          "Copy the Markdown, download it as a .md file, or export a bundle that includes the plots.",
+        ],
+      },
+      {
+        heading: "Convert with nbconvert instead",
+        paragraphs: ["If you have Python and Jupyter installed, nbconvert does the same job from the command line and suits scripts and automated builds. It writes the images to a folder beside the .md file:"],
+        code: "jupyter nbconvert --to markdown notebook.ipynb",
+      },
+      {
+        heading: "Good uses for a notebook in Markdown",
+        list: [
+          "Publishing an analysis as a blog post, README, or documentation page.",
+          "Reviewing changes as readable text instead of notebook JSON.",
+          "Giving an AI assistant the code and results without the embedded image data.",
+        ],
+      },
+    ],
+    faq: [
+      { question: "Is my notebook uploaded?", answer: "No. The .ipynb file is read in your browser, and its code is never run." },
+      { question: "Do I need Python or Jupyter installed?", answer: "No. The converter reads the notebook file directly, including the outputs saved in it." },
+      { question: "Why is an output missing?", answer: "The notebook was probably saved without it, or the output was interactive. Run all cells, save the notebook, and convert it again. Interactive charts need a saved PNG version to appear." },
+      { question: "Does it work with Google Colab and VS Code notebooks?", answer: "Yes. Both save standard .ipynb files." },
+    ],
+    related: [
+      { href: "/html-to-markdown", title: "HTML to Markdown converter", description: "Convert saved web pages and HTML exports." },
+      { href: "/csv-to-markdown", title: "CSV to Markdown converter", description: "Convert tabular text files into GitHub-flavored tables." },
+    ],
+  },
   image: {
     path: "/image-to-markdown",
     title: "Image to Markdown converter with local OCR",
@@ -466,7 +538,7 @@ export const formatPages = {
     steps: ["Choose a .zip file.", "Markdown Lens lists and converts supported entries locally.", "Review the resulting documents in the workspace."],
     faq: [
       { question: "Is the ZIP uploaded?", answer: "No. The archive is opened and expanded in the browser within local safety limits." },
-      { question: "Does it extract every file type?", answer: "No. Only formats Markdown Lens already converts are imported, such as Markdown, PDF, DOCX, PPTX, XLSX, HTML, CSV, JSON, XML, EPUB, and supported images." },
+      { question: "Does it extract every file type?", answer: "No. Only formats Markdown Lens already converts are imported, such as Markdown, PDF, DOCX, PPTX, XLSX, HTML, CSV, JSON, XML, EPUB, Jupyter notebooks, and supported images." },
     ],
     related: [
       { href: "/supported-formats", title: "Supported formats", description: "Compare every local conversion workflow and its limits." },

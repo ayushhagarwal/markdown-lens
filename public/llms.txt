@@ -12,11 +12,12 @@
 - [JSON to Markdown Converter](https://markdownlens.ayushdev.com/json-to-markdown): Pretty-print JSON locally as fenced Markdown.
 - [XML to Markdown Converter](https://markdownlens.ayushdev.com/xml-to-markdown): Validate and pretty-print XML locally as fenced Markdown.
 - [EPUB to Markdown Converter](https://markdownlens.ayushdev.com/epub-to-markdown): Convert unprotected EPUB chapters into one Markdown document.
+- [Jupyter to Markdown Converter](https://markdownlens.ayushdev.com/jupyter-to-markdown): Convert .ipynb notebooks with their code, saved text output, tables, math, and plots.
 - [Image to Markdown](https://markdownlens.ayushdev.com/image-to-markdown): Import images with optional local OCR in 10 languages.
 - [ZIP to Markdown Importer](https://markdownlens.ayushdev.com/zip-to-markdown): Convert supported files inside a local ZIP archive.
 - [Markdown to Word Converter](https://markdownlens.ayushdev.com/markdown-to-word): Export Markdown as a Word .docx locally, with heading styles, numbered lists, tables, and embedded images; compares Pandoc and Google Docs.
 - [Markdown to PDF Converter](https://markdownlens.ayushdev.com/markdown-to-pdf): Save Markdown as a PDF through the browser's print dialog, with paper size, margin, font, and page-number settings, measured export results, and a comparison with Pandoc, md-to-pdf, and the VS Code Markdown PDF extension.
-- [Supported Formats](https://markdownlens.ayushdev.com/supported-formats): Compare PDF, DOCX, PPTX, XLSX, HTML, CSV, JSON, XML, EPUB, ZIP, image OCR, and Markdown workflows and limitations.
+- [Supported Formats](https://markdownlens.ayushdev.com/supported-formats): Compare PDF, DOCX, PPTX, XLSX, HTML, CSV, JSON, XML, EPUB, IPYNB, ZIP, image OCR, and Markdown workflows and limitations.
 - [Open the Markdown Editor](https://markdownlens.ayushdev.com/editor): Paste, edit, import, preview, copy, download, export, and print Markdown in a web browser.
 - [Markdown Cheatsheet](https://markdownlens.ayushdev.com/markdown-cheatsheet): Examples of headings, lists, task lists, tables, code blocks, Mermaid diagrams, and math.
 - [Full Product Reference](https://markdownlens.ayushdev.com/llms-full.txt): Detailed capabilities, privacy behavior, supported syntax, and common questions.
@@ -32,7 +33,7 @@ Every page above is also available as plain Markdown: add `.md` to the path (for
 
 - Free and open source.
 - No account required.
-- Markdown, PDF, DOCX, PPTX, XLSX, HTML, CSV/TSV, JSON, XML, EPUB, ZIP, and image documents are processed in the browser.
+- Markdown, PDF, DOCX, PPTX, XLSX, HTML, CSV/TSV, JSON, XML, EPUB, Jupyter, ZIP, and image documents are processed in the browser.
 - Multi-document autosave and local assets use IndexedDB.
 - Document content is not uploaded to a Markdown Lens backend.
 - Text-based PDF and Word .docx files up to 100 MB can be converted to editable Markdown.

@@ -10,7 +10,7 @@ import { supportedFormats } from "@/lib/supported-formats";
 export const metadata: Metadata = pageMetadata({
   title: "Supported Document and Markdown Formats",
   description:
-    "Compare the local PDF, DOCX, PPTX, XLSX, HTML, CSV, JSON, XML, EPUB, ZIP, image OCR, and Markdown workflows supported by Markdown Lens.",
+    "Compare the local PDF, DOCX, PPTX, XLSX, HTML, CSV, JSON, XML, EPUB, IPYNB, ZIP, image OCR, and Markdown workflows supported by Markdown Lens.",
   path: "/supported-formats",
 });
 

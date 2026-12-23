@@ -20,6 +20,7 @@ import {
   Image,
   Link2,
   ListTree,
+  NotebookText,
   Presentation,
   Printer,
   Search,
@@ -64,6 +65,7 @@ const icons: Record<ToolIconName, LucideIcon> = {
   batch: FileStack,
   "folder-archive": FolderArchive,
   sparkles: Sparkles,
+  notebook: NotebookText,
 };
 
 export function ToolIcon({ name, className }: { name: ToolIconName; className?: string }) {

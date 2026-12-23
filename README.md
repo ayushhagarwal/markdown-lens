@@ -1,6 +1,6 @@
 # Markdown Lens
 
-A privacy-first, local document-to-Markdown workbench for PDF, Word, PowerPoint, Excel, HTML, EPUB, structured data, images, archives, READMEs, and developer writing.
+A privacy-first, local document-to-Markdown workbench for PDF, Word, PowerPoint, Excel, HTML, EPUB, Jupyter, structured data, images, archives, READMEs, and developer writing.
 
 [![Markdown Lens on StartupScores](https://startupscores.com/badge/markdown-lens.svg?style=shield&v=combo&theme=dark)](https://startupscores.com/open-source/markdown-lens)
 
@@ -39,7 +39,7 @@ Markdown Lens exists to provide a simple, polished, browser-first Markdown viewe
 - Simple upload flow for Markdown, text-based PDFs, and Word `.docx` files
 - Local PDF-to-Markdown import, with tables rebuilt from aligned columns and optional local OCR for scanned pages
 - Local Word-to-Markdown import for `.docx` files
-- Local PowerPoint `.pptx`, Excel `.xlsx`, HTML, CSV/TSV, JSON, XML, EPUB, image, and bounded ZIP import
+- Local PowerPoint `.pptx`, Excel `.xlsx`, HTML, CSV/TSV, JSON, XML, EPUB, Jupyter `.ipynb`, image, and bounded ZIP import
 - Optional local OCR for PNG, JPEG, WebP, and BMP images
 - Batch convert many files or a whole folder into one ZIP of Markdown, keeping the folder structure, each document's images, optional front matter and Obsidian-style links
 - Multi-document IndexedDB workspace with search, duplicate, trash, restore, backup, autosave, and export of every document as a Markdown ZIP

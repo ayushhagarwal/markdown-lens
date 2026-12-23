@@ -1361,7 +1361,7 @@ export function MarkdownLensApp() {
       { label: "Show all tools", keywords: "help features", action: () => setToolsOpen(true) },
       // Browsers keep Ctrl/⌘ N for a new window; only the installed app receives it.
       { label: "New document", hint: installedApp ? `${modPrefix}N` : undefined, keywords: "create blank write", action: () => void createNewDocument() },
-      { label: "Open or convert", hint: `${modPrefix}O`, keywords: "import upload file pdf word docx powerpoint pptx excel xlsx html epub csv json xml image ocr zip", action: () => openFilePicker() },
+      { label: "Open or convert", hint: `${modPrefix}O`, keywords: "import upload file pdf word docx powerpoint pptx excel xlsx html epub jupyter ipynb notebook csv json xml image ocr zip", action: () => openFilePicker() },
       { label: "Try a sample PDF", keywords: "demo example", action: () => void importFiles([createSamplePdfFile()]) },
       { label: "Find and replace", hint: `${modPrefix}F`, keywords: "search regex", action: () => editorActions.current?.openSearch() },
       { label: focusMode ? "Leave focus layout" : "Focus layout", action: toggleFocus },

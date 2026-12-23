@@ -101,7 +101,7 @@ export default function AboutPage() {
             <ul className="mt-6 space-y-4 leading-7 text-muted-foreground">
               <li className="flex items-start gap-3">
                 <span className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent"><Check className="h-3 w-3" aria-hidden /></span>
-                <span>Converts PDF, Word, PowerPoint, Excel, HTML, CSV, JSON, XML, EPUB, ZIP, and image files to Markdown.</span>
+                <span>Converts PDF, Word, PowerPoint, Excel, HTML, CSV, JSON, XML, EPUB, Jupyter, ZIP, and image files to Markdown.</span>
               </li>
               <li className="flex items-start gap-3">
                 <span className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent"><Check className="h-3 w-3" aria-hidden /></span>
