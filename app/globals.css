@@ -347,11 +347,6 @@
   color: hsl(var(--foreground));
 }
 
-.panel-height {
-  height: calc(100dvh - 13.25rem);
-  min-height: 520px;
-}
-
 /* ---------------------------------------------------------------------------
  Components
  --------------------------------------------------------------------------- */
@@ -416,13 +411,6 @@
   background: radial-gradient(closest-side, hsl(var(--glow)), transparent);
 }
 
-.text-gradient {
-  background: linear-gradient(100deg, hsl(var(--accent)) 10%, hsl(var(--accent) / 0.72) 90%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
 /* Sections below the fold skip layout and paint until they approach the viewport. */
 .defer-paint {
   content-visibility: auto;
@@ -455,11 +443,6 @@
 @keyframes toast-timer {
   from { transform: scaleX(1); }
   to { transform: scaleX(0); }
-}
-
-@keyframes line-in {
-  from { opacity: 0; transform: translateX(-6px); }
-  to { opacity: 1; transform: none; }
 }
 
 @keyframes caret-blink {
@@ -503,21 +486,12 @@
   animation-delay: calc(var(--i, 0) * 70ms);
 }
 
-.fade-in {
-  animation: fade-in 500ms ease both;
-}
-
 .pop-in {
   animation: pop-in 220ms var(--ease-out) both;
 }
 
 .overlay-in {
   animation: fade-in 160ms ease both;
-}
-
-.line-in {
-  animation: line-in 480ms var(--ease-out) both;
-  animation-delay: calc(500ms + var(--i, 0) * 85ms);
 }
 
 .caret::after {
@@ -960,19 +934,7 @@ section ::-webkit-scrollbar-thumb:hover {
   padding: 0.75rem 0;
 }
 
-@media (max-width: 1023px) {
-  .panel-height {
-    height: calc(100dvh - 20.5rem);
-    min-height: 480px;
-  }
-}
-
 @media (max-width: 640px) {
-  .panel-height {
-    height: calc(100dvh - 21.5rem);
-    min-height: 430px;
-  }
-
   .markdown-body h1,
   .markdown-body .md-h1 {
     font-size: 1.65rem;
