@@ -1,0 +1,53 @@
+import mermaid from "mermaid";
+import { describe, expect, it } from "vitest";
+import { mermaidConfig } from "@/lib/mermaid-config";
+import { sanitizeMermaidSvg, stripMermaidRemoteResources } from "@/lib/mermaid-security";
+import { markedMermaidDiagrams, unmarkedMermaidDiagrams } from "@/tests/fixtures/markdown";
+
+/** Runs the installed Mermaid, so an upgrade that changes its output shows up here. */
+async function render(code: string, { strip = true, theme = "light" as "light" | "dark" } = {}) {
+  mermaid.initialize(mermaidConfig(theme));
+  const { svg } = await mermaid.render("probe", strip ? stripMermaidRemoteResources(code) : code);
+  return { raw: svg, safe: sanitizeMermaidSvg(svg) };
+}
+
+describe("installed Mermaid output", () => {
+  it.each([...markedMermaidDiagrams, ...unmarkedMermaidDiagrams])("draws $name without url() references or variables", async ({ code }) => {
+    for (const theme of ["light", "dark"] as const) {
+      const { raw, safe } = await render(code, { theme });
+      expect(raw).not.toMatch(/url\s*\(|var\(|<style|<foreignObject|marker-(?:start|mid|end)=/i);
+      expect(safe).toContain("<svg");
+    }
+  });
+
+  const hostile = {
+    "image shape": 'flowchart LR\n  A@{ img: "https://attacker.invalid/a.png", label: "x", w: 60, h: 60 } --> B',
+    "markdown image": 'flowchart LR\n  A["`![a](https://attacker.invalid/a.png)`"] --> B',
+    "image tag": 'flowchart LR\n  A["pic <img src=\'https://attacker.invalid/a.png\'>"] --> B',
+    "image labels turned on in the text":
+      '%%{init: {"imageLabels": true, "securityLevel": "loose", "htmlLabels": true}}%%\nflowchart LR\n  A["`![a](https://attacker.invalid/a.png)`"] --> B',
+    "script links": 'flowchart LR\n  A["<a href=\'javascript:alert(1)\'>x</a>"] --> B["`[t](javascript:alert(1))`"]\n  click B href "javascript:alert(1)"',
+    "callback": 'flowchart LR\n  A --> B\n  click A call alert("x")',
+  };
+
+  // Without the source filter too: the sanitizer alone must be enough.
+  it.each(Object.entries(hostile).flatMap(([name, code]) => [true, false].map((strip) => ({ name, code, strip }))))(
+    "keeps $name inert (source filter: $strip)",
+    async ({ code, strip }) => {
+      const { safe } = await render(code, { strip });
+      const root = new DOMParser().parseFromString(safe, "image/svg+xml").documentElement;
+      expect(root.querySelector("image, img, script, foreignObject, use")).toBeNull();
+      for (const element of [root, ...Array.from(root.querySelectorAll("*"))]) {
+        for (const { name, value } of Array.from(element.attributes)) {
+          expect(name).not.toMatch(/^on|^src/i);
+          expect(value).not.toMatch(/javascript:|attacker\.invalid/i);
+        }
+      }
+    },
+  );
+
+  it("refuses more edges than the limit, even when the text raises it", async () => {
+    const edges = Array.from({ length: 501 }, (_, index) => `  A${index} --> B${index}`).join("\n");
+    await expect(render(`%%{init: {"maxEdges": 9999}}%%\nflowchart LR\n${edges}`)).rejects.toThrow(/limit/i);
+  });
+});

@@ -2,6 +2,13 @@
 
 All notable Markdown Lens changes are documented here.
 
+## Unreleased
+
+### Changed
+
+- Upgraded to Mermaid 13. Diagrams have a new default look in the light and dark themes, and arrowheads and other line-end marks are now drawn by Mermaid itself. The hand-drawn look (`look: handDrawn`) is no longer part of Mermaid, so those diagrams use the standard look.
+- Updated Next.js to 16.5.3 and the icon set to 1.94.0.
+
 ## v2.3.0 - 2026-12-23
 
 Batch conversion, smart paste and Prepare for AI, with more complete PowerPoint, Word, Excel and EPUB conversion.

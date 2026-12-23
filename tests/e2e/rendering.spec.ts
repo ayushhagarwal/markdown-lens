@@ -87,15 +87,15 @@ for (const colorScheme of ["light", "dark"] as const) {
     const results = await hosts.evaluateAll((elements) =>
       elements.map((host) => {
         const background = getComputedStyle(host).backgroundColor;
-        const marks = Array.from(host.querySelectorAll("svg svg"), (viewport) =>
-          Array.from(viewport.querySelectorAll("*")).some((shape) => {
+        const marks = Array.from(host.querySelectorAll(".marker, .arrowhead"), (mark) =>
+          [mark, ...Array.from(mark.querySelectorAll("*"))].some((shape) => {
             const { width, height } = shape.getBoundingClientRect();
             const look = getComputedStyle(shape);
             const painted = (paint: string) => /^rgb\(/.test(paint) && paint !== background;
             return Math.max(width, height) >= 2 && (painted(look.fill) || (painted(look.stroke) && parseFloat(look.strokeWidth) > 0));
           }),
         );
-        return { marks: marks.filter(Boolean).length, unsafe: /url\s*\(|<script|<foreignObject|data-marker/i.test(host.innerHTML) };
+        return { marks: marks.filter(Boolean).length, unsafe: /url\s*\(|<script|<foreignObject|<image/i.test(host.innerHTML) };
       }),
     );
     expect(results).toEqual(diagrams.map((diagram) => ({ marks: "marks" in diagram ? diagram.marks : 0, unsafe: false })));
@@ -107,7 +107,7 @@ for (const colorScheme of ["light", "dark"] as const) {
           .find((element) => element.textContent?.trim() === name)!
           .getBoundingClientRect();
       const scale = host.querySelector("svg")!.getScreenCTM()!.a;
-      const mark = host.querySelector("svg svg")!.firstElementChild!.getBoundingClientRect();
+      const mark = host.querySelector(".marker")!.getBoundingClientRect();
       return { gap: (node("B").left - mark.right) / scale, clear: mark.left > node("A").right, inside: mark.top > node("B").top && mark.bottom < node("B").bottom };
     });
     expect(tip.gap).toBeGreaterThan(-2);

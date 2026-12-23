@@ -29,13 +29,11 @@ import {
   analyzeMarkdownBudget,
   assertMermaidSourceBudget,
   MARKDOWN_DEGRADED_PREVIEW_CHARACTERS,
-  MAX_MERMAID_GRAPH_STATEMENTS,
-  MAX_MERMAID_SOURCE_CHARACTERS,
   MAX_MERMAID_SVG_CHARACTERS,
 } from "@/lib/markdown-limits";
+import { mermaidConfig } from "@/lib/mermaid-config";
 import { setMermaidAutoRender, useMermaidAutoRender } from "@/lib/mermaid-preference";
 import { previewRehypePlugins, previewRemarkPlugins, previewRemarkRehypeOptions } from "@/lib/markdown-html";
-import { drawMermaidMarkers } from "@/lib/mermaid-markers";
 import { assertMermaidDiagramSafe, sanitizeMermaidSvg, stripMermaidRemoteResources } from "@/lib/mermaid-security";
 
 let mermaidRenderQueue: Promise<void> = Promise.resolve();
@@ -324,20 +322,9 @@ function MermaidDiagram({ code, theme }: { code: string; theme: "light" | "dark"
       if (cancelled) return;
       await enqueueMermaidRender(async () => {
         if (cancelled) return;
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: "strict",
-          // HTML labels use <foreignObject>, which sanitizeMermaidSvg removes; SVG text survives.
-          htmlLabels: false,
-          theme: theme === "dark" ? "dark" : "default",
-          maxEdges: MAX_MERMAID_GRAPH_STATEMENTS,
-          maxTextSize: MAX_MERMAID_SOURCE_CHARACTERS,
-        });
+        mermaid.initialize(mermaidConfig(theme));
         const rendered = await mermaid.render(`markdown-lens-mermaid-${crypto.randomUUID()}`, source);
-        const withMarkers = sanitizeMermaidSvg(drawMermaidMarkers(rendered.svg));
-        // Never lose a diagram to its arrowheads: without them it may still fit the limit.
-        const svg =
-          withMarkers.length > MAX_MERMAID_SVG_CHARACTERS ? sanitizeMermaidSvg(rendered.svg) : withMarkers;
+        const svg = sanitizeMermaidSvg(rendered.svg);
         if (svg.length > MAX_MERMAID_SVG_CHARACTERS) {
           throw new Error("The rendered Mermaid diagram exceeds the SVG output limit.");
         }

@@ -876,7 +876,7 @@ test("PDF and HTML exports use the preview on screen after an import", async ({ 
           (window as unknown as { printed: unknown }).printed = {
             body: doc.body.innerHTML,
             diagram: doc.querySelector("[role='img'] svg")?.textContent ?? "",
-            arrowheads: Array.from(doc.querySelectorAll("[role='img'] svg svg path"), (path) => path.getBoundingClientRect().width),
+            arrowheads: Array.from(doc.querySelectorAll("[role='img'] svg path.marker"), (path) => path.getBoundingClientRect().width),
             title: document.title,
             fonts: Array.from(doc.fonts).filter((font) => font.status === "loaded").map((font) => font.family),
             tableOverflow: table.offsetWidth - (table.parentElement as HTMLElement).clientWidth,
@@ -908,7 +908,7 @@ test("PDF and HTML exports use the preview on screen after an import", async ({ 
   for await (const chunk of await (await download).createReadStream()) chunks.push(chunk as Buffer);
   const exportedHtml = Buffer.concat(chunks).toString();
   expect(exportedHtml).toMatch(/<rect[^>]*fill="rgb\(/);
-  const arrowhead = /<svg[^>]*overflow:\s*hidden[^>]*><path[^>]*style="fill:\s*rgb\(/g;
+  const arrowhead = /<path(?=[^>]*class="marker")(?=[^>]*fill="rgb\()[^>]*>/g;
   expect(exportedHtml.match(arrowhead)).toHaveLength(1);
 
   await page.getByRole("button", { name: "Export", exact: true }).click();
