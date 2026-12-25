@@ -35,6 +35,30 @@ describe("bounded ZIP extraction", () => {
     ).toThrow("per-entry expansion limit");
   });
 
+  test("reads UTF-8 names that are not marked as UTF-8, as macOS writes them", async () => {
+    const extract = (bytes: Uint8Array<ArrayBuffer>) => extractBoundedZip(new NodeFile([bytes], "notes.zip") as unknown as File, context);
+    const unflagged = (bytes: Uint8Array<ArrayBuffer>) => {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      for (let offset = 0; offset <= bytes.byteLength - 4; offset += 1) {
+        const signature = view.getUint32(offset, true);
+        const flags = offset + (signature === 0x04034b50 ? 6 : 8);
+        if (signature === 0x04034b50 || signature === 0x02014b50) view.setUint16(flags, view.getUint16(flags, true) & ~0x0800, true);
+      }
+      return bytes;
+    };
+    const names = ["café.md", "メモ/plain.md"];
+    const archive = () => zipSync(Object.fromEntries(names.map((name) => [name, strToU8(name)])));
+    for (const bytes of [archive(), unflagged(archive())]) {
+      const { entries } = await extract(bytes);
+      expect(Object.entries(entries).map(([name, data]) => [name, new TextDecoder().decode(data)])).toEqual(names.map((name) => [name, name]));
+    }
+
+    // A name that is not UTF-8 either still opens.
+    const legacy = unflagged(zipSync({ "cafX.md": strToU8("old") }));
+    legacy.forEach((byte, index) => { if (byte === 0x58) legacy[index] = 0xe9; });
+    expect(Object.keys((await extract(legacy)).entries)).toEqual(["café.md"]);
+  });
+
   test("enforces actual produced bytes when central-directory sizes are forged", async () => {
     const bytes = zipSync({ "forged.txt": strToU8("B".repeat(2_000)) }, { level: 9 }).slice();
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

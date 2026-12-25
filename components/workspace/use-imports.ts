@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState, type RefObject } from "react";
 import type { ToastTone } from "@/components/workspace/toast";
 import { ConverterError } from "@/lib/converters/error";
-import { convertLocalFile } from "@/lib/converters/registry";
+import { convertLocalFile, describeSkippedFiles } from "@/lib/converters/registry";
 import type { ConversionResult, ConverterProgress } from "@/lib/converters/types";
 import { readOcrLanguage } from "@/lib/ocr-languages";
 import { addPendingImports } from "@/lib/pending-import";
@@ -17,6 +17,8 @@ export type ImportJob = {
   state: "queued" | "running" | "completed" | "failed" | "cancelled";
   progress?: ConverterProgress;
   error?: string;
+  /** What an archive left out, when the rest of it opened. */
+  note?: string;
   /** Why it failed; decides whether Retry or the format guide is offered. */
   failure?: "unsupported" | "retryable" | "final";
 };
@@ -26,8 +28,8 @@ type UseImportsOptions = {
   /** False until the workspace has loaded; files that arrive earlier wait. */
   readyRef: RefObject<boolean>;
   refreshDocuments: () => Promise<void>;
-  /** Shows the last document a file produced. */
-  openDocument: (document: DocumentRecord) => void;
+  /** Shows the last document a file produced, and what was left out of an archive. */
+  openDocument: (document: DocumentRecord, note: string) => void;
   onConverted: (outcome: { warned: boolean }) => void;
   notify: (notice: { message: string; tone?: ToastTone }) => void;
 };
@@ -104,9 +106,10 @@ export function useImports({ readyRef, refreshDocuments, openDocument, onConvert
         let lastDocument: DocumentRecord | null = null;
         for (const converted of results) lastDocument = await persistConversion(converted);
         await refreshDocuments();
-        if (lastDocument) openDocument(lastDocument);
-        setJobs((current) => current.map((job) => (job.id === id ? { ...job, state: "completed" } : job)));
-        onConverted({ warned: results.some((converted) => converted.warnings.length > 0) });
+        const note = describeSkippedFiles(file.name, result.skipped);
+        if (lastDocument) openDocument(lastDocument, note);
+        setJobs((current) => current.map((job) => (job.id === id ? { ...job, state: "completed", note } : job)));
+        onConverted({ warned: Boolean(note) || results.some((converted) => converted.warnings.length > 0) });
       } catch (error) {
         const cancelled = error instanceof ConverterError && error.code === "cancelled";
         setJobs((current) =>

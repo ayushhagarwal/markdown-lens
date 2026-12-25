@@ -19,7 +19,7 @@ export function ImportJobs({ jobs, onCancel, onRetry, onShowFormats, onClear }: 
         {jobs.map((job) => {
           const percent = conversionProgressPercent(job.progress);
           // A finished job reports its outcome, not the last progress message it happened to emit.
-          const status = job.error ?? (job.state === "running" ? job.progress?.message : undefined) ?? jobStateLabel(job.state);
+          const status = job.error ?? (job.state === "running" ? job.progress?.message : undefined) ?? (job.note || jobStateLabel(job.state));
           return (
             <li key={job.id} className={cn("rounded-lg border bg-panel p-2.5", job.state === "failed" ? "border-danger/30" : "border-border")}>
               <div className="flex items-center gap-2 text-xs">

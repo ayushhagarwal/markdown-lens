@@ -113,7 +113,7 @@ describe("Office converters", () => {
       "ppt/slides/slide1.xml": strToU8(
         `<p:sld><a:t>Launch ![opened](https://attacker.invalid/pixel)</a:t><a:t>Body</a:t></p:sld>`,
       ),
-      "ppt/media/photo).png ![x](javascript:alert(1))": strToU8("image-bytes"),
+      "ppt/media/photo).png ![x](javascript:alert(1)).png": strToU8("image-bytes"),
     });
     const file = new NodeFile([bytes], "deck.pptx", {
       type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -121,10 +121,10 @@ describe("Office converters", () => {
 
     const result = await presentationConverter.convert(file, {}, context);
     expect(result.markdown).toContain("## Launch \\!\\[opened\\]\\(https://attacker.invalid/pixel\\)");
-    expect(result.markdown).toContain("![Image from slide 1](assets/photo-.png-x-javascript-alert-1)");
+    expect(result.markdown).toContain("![Image from slide 1](assets/photo-.png-x-javascript-alert-1-.png)");
     expect(result.markdown).not.toContain("assets/photo).png");
     expect(result.markdown).not.toContain("](javascript:");
-    expect(result.assets[0]?.name).toBe("photo-.png-x-javascript-alert-1");
+    expect(result.assets[0]?.name).toBe("photo-.png-x-javascript-alert-1-.png");
   });
 
   test("does not store presentation SVG media as assets", async () => {
@@ -273,6 +273,65 @@ describe("Office converters", () => {
     await expect(
       spreadsheetConverter.convert(workbook(1, cells, `<sst><si><t>${text}</t></si></sst>`), {}, context),
     ).rejects.toThrow("more Markdown than can be opened safely");
+  });
+
+  test("keeps spreadsheet cells that carry no reference", async () => {
+    const { markdown } = await spreadsheetConverter.convert(
+      workbook(1, `<row><c><v>10</v></c><c><v>20</v></c><c r="E1"><v>30</v></c><c><v>40</v></c></row>`),
+      {},
+      context,
+    );
+    expect(markdown).toContain("| 10 | 20 |  |  | 30 | 40 |");
+    const wide = `<row>${"<c><v>1</v></c>".repeat(DEFAULT_CONVERSION_LIMITS.maxTableColumns + 1)}</row>`;
+    await expect(spreadsheetConverter.convert(workbook(1, wide), {}, context)).rejects.toThrow("covers too many cells");
+  });
+
+  test("reads workbooks with prefixed elements, numeric references and targets from the root", async () => {
+    const bytes = zipSync({
+      "xl/workbook.xml": strToU8(`<x:workbook><x:sheets><x:sheet name="S&#252;d" sheetId="1" r:id="rId1"/></x:sheets></x:workbook>`),
+      "xl/_rels/workbook.xml.rels": strToU8(`<Relationships><Relationship Id="rId1" Target="/xl/worksheets/sheet1.xml"/></Relationships>`),
+      "xl/sharedStrings.xml": strToU8(`<x:sst><x:si><x:t>Z&#252;rich &#x26; &amp;#252;</x:t></x:si></x:sst>`),
+      "xl/worksheets/sheet1.xml": strToU8(`<x:worksheet><x:sheetData><x:row r="1"><x:c r="A1" t="s"><x:v>0</x:v></x:c><x:c r="B1"><x:v>5</x:v></x:c></x:row></x:sheetData></x:worksheet>`),
+    });
+    const { markdown } = await spreadsheetConverter.convert(new NodeFile([bytes], "x.xlsx") as unknown as File, {}, context);
+    expect(markdown).toContain("## Süd");
+    expect(markdown).toContain("| Zürich & &\\#252; | 5 |");
+  });
+
+  test("follows slide targets from the root and leaves out pictures a browser cannot show", async () => {
+    const slide = (title: string, ...pictures: string[]) => strToU8(`<p:sld><p:cSld><p:spTree>
+      <p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>${title}</a:t></a:r></a:p></p:txBody></p:sp>
+      ${pictures.map((id) => `<p:pic><p:blipFill><a:blip r:embed="${id}"/></p:blipFill></p:pic>`).join("")}
+    </p:spTree></p:cSld></p:sld>`);
+    const bytes = zipSync({
+      "ppt/presentation.xml": strToU8(`<p:presentation><p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId1"/></p:sldIdLst></p:presentation>`),
+      "ppt/_rels/presentation.xml.rels": strToU8(`<Relationships><Relationship Id="rId1" Target="/ppt/slides/slide1.xml"/><Relationship Id="rId2" Target="/ppt/slides/slide2.xml"/></Relationships>`),
+      "ppt/slides/slide1.xml": slide("Second"),
+      "ppt/slides/slide2.xml": slide("Z&#252;rich first", "a", "b", "c"),
+      "ppt/slides/_rels/slide2.xml.rels": strToU8(`<Relationships><Relationship Id="a" Target="/ppt/media/p.png"/><Relationship Id="b" Target="../media/drawing.emf"/><Relationship Id="c" Target="../media/scan.tiff"/></Relationships>`),
+      "ppt/media/p.png": strToU8("png"),
+      "ppt/media/drawing.emf": strToU8("emf"),
+      "ppt/media/scan.tiff": strToU8("tiff"),
+    });
+    const result = await presentationConverter.convert(new NodeFile([bytes], "deck.pptx") as unknown as File, {}, context);
+    expect(result.markdown).toBe("# deck\n\n## Zürich first\n\n![Image from slide 1](assets/p.png)\n\n---\n\n## Second\n");
+    expect(result.assets.map((asset) => asset.name)).toEqual(["p.png"]);
+    expect(result.warnings).toEqual(["1 slide image was extracted as document assets.", expect.stringContaining("2 media files were left out")]);
+  });
+
+  test("finds encoded chapter names, other versions of the book and many files, and reports missing chapters", async () => {
+    const entries: Record<string, Uint8Array> = {
+      "META-INF/container.xml": strToU8(`<container><rootfiles><rootfile full-path="OEBPS/book.opf"/><rootfile full-path="fixed/book.opf"/></rootfiles></container>`),
+      "OEBPS/book.opf": strToU8(`<opf:package><opf:metadata><dc:title>Book</dc:title></opf:metadata><opf:manifest>
+        <opf:item id="a" href="Part%201.xhtml"/><opf:item id="b" href="100%25.xhtml#top"/><opf:item id="c" href="gone.xhtml"/></opf:manifest>
+        <opf:spine><opf:itemref idref="a"/><opf:itemref idref="b"/><opf:itemref idref="c"/><opf:itemref idref="d"/></opf:spine></opf:package>`),
+      "OEBPS/Part 1.xhtml": strToU8("<p>One</p>"),
+      "OEBPS/100%.xhtml": strToU8("<p>Two</p>"),
+    };
+    for (let index = 0; index < DEFAULT_CONVERSION_LIMITS.maxArchiveEntries; index += 1) entries[`OEBPS/f${index}.css`] = strToU8("p{}");
+    const result = await epubConverter.convert(new NodeFile([zipSync(entries)], "book.epub") as unknown as File, {}, context);
+    expect(result.markdown).toBe("# Book\n\nOne\n\n---\n\nTwo\n");
+    expect(result.warnings).toEqual(["2 chapters listed in the book could not be found in the file and were left out."]);
   });
 
   test("stops an EPUB that repeats chapters or has an oversized manifest", async () => {

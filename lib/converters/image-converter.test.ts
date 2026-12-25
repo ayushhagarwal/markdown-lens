@@ -1,7 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { File as NodeFile } from "node:buffer";
+import { describe, expect, test, vi } from "vitest";
 import {
   assertImageBudget,
   formatExtractedText,
+  imageConverter,
   parseImageHeader,
 } from "@/lib/converters/image-converter";
 import { DEFAULT_CONVERSION_LIMITS } from "@/lib/converters/types";
@@ -32,6 +34,32 @@ describe("image header budgets", () => {
         DEFAULT_CONVERSION_LIMITS,
       ),
     ).toThrow("width, height, pixel, or frame limit");
+  });
+
+  test("opens a JPEG whose size comes after more than 64 KB of metadata", async () => {
+    const segment = (marker: number, data: number[]) => [0xff, marker, (data.length + 2) >> 8, (data.length + 2) & 0xff, ...data];
+    const metadata = segment(0xe2, new Array<number>(60_000).fill(1));
+    const bytes = new Uint8Array([0xff, 0xd8, ...metadata, ...metadata, ...segment(0xc0, [8, 1, 0x90, 2, 0x58, 1, 1, 0x11, 0])]);
+    class DecodedImage {
+      naturalWidth = 600;
+      naturalHeight = 400;
+      onload = () => undefined;
+      set src(_url: string) {
+        queueMicrotask(() => this.onload());
+      }
+    }
+    vi.stubGlobal("Image", DecodedImage);
+    vi.stubGlobal("URL", { createObjectURL: () => "blob:test", revokeObjectURL: () => undefined });
+    try {
+      const result = await imageConverter.convert(
+        new NodeFile([bytes], "photo.jpg", { type: "image/jpeg" }) as unknown as File,
+        {},
+        { signal: new AbortController().signal, onProgress: () => undefined, limits: DEFAULT_CONVERSION_LIMITS },
+      );
+      expect(result.markdown).toContain("Dimensions: 600 × 400");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test("puts OCR text in a fence so formulas and images stay literal", () => {

@@ -26,6 +26,8 @@ const orderedParser = new XMLParser({
   parseTagValue: false,
   parseAttributeValue: false,
   trimValues: false,
+  // Also what turns on numeric references such as &#252;.
+  htmlEntities: true,
 });
 
 /** Placeholders that repeat on every slide and carry no slide content. */

@@ -45,9 +45,11 @@ const WORD_STYLE_MAP = [
   "p[style-name='Heading 5'] => h6:fresh",
   "p[style-name='Heading 6'] => h6:fresh",
   "r[style-name='Code'] => code",
-  "p[style-name='Code'] => pre:fresh",
-  "p[style-name='Source Code'] => pre:fresh",
-  "p[style-name='Preformatted Text'] => pre:fresh",
+  // Not "fresh", so paragraphs that follow each other, one per line of code, make one block.
+  "p[style-name='Code'] => pre:separator('\n')",
+  "p[style-name='Source Code'] => pre:separator('\n')",
+  "p[style-name='Preformatted Text'] => pre:separator('\n')",
+  "p[style-name='HTML Preformatted'] => pre:separator('\n')",
   "strike => del",
   "comment-reference => sup",
 ];
@@ -89,7 +91,7 @@ export async function importWordAsMarkdown(
       {
         signal,
         onProgress: () => undefined,
-        limits,
+        limits: { ...limits, maxArchiveEntries: limits.maxOfficePackageEntries },
       },
       (entry) =>
         !entry.directory &&
@@ -124,6 +126,8 @@ export async function importWordAsMarkdown(
         includeDefaultStyleMap: true,
         convertImage: mammoth.images.imgElement(async (image) => {
           imageCount += 1;
+          // The author's own description; Mammoth has it, but its types do not say so.
+          const altText = (image as { altText?: string }).altText?.replace(/\s+/g, " ").trim();
           if (imageCount > limits.maxAssets) {
             throw new WordImportError(
               "resource-limit",
@@ -134,7 +138,7 @@ export async function importWordAsMarkdown(
           // (SVG, HTML) behind a same-origin blob URL.
           if (!isSafeImageAssetMimeType(image.contentType)) {
             omittedImageCount += 1;
-            return { src: "", alt: "embedded image omitted (unsupported type)" } as { src: string };
+            return { src: "", alt: altText || "embedded image omitted (unsupported type)" } as { src: string };
           }
           const mimeType = normalizeMimeType(image.contentType);
           const extension = extensionForImageType(mimeType);
@@ -157,12 +161,12 @@ export async function importWordAsMarkdown(
             name,
             mimeType,
             blob: new Blob([imageBuffer], { type: mimeType }),
-            altText: `Embedded image ${imageCount}`,
+            altText: altText || `Embedded image ${imageCount}`,
             sourceLocation: `word/${name}`,
           });
           return {
             src: `assets/${name}`,
-            alt: `embedded image ${imageCount} (${mimeType})`,
+            alt: altText || `embedded image ${imageCount} (${mimeType})`,
           } as { src: string };
         }),
       },

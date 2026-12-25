@@ -1,14 +1,17 @@
-import { Unzip, UnzipInflate, type UnzipFile } from "fflate";
+import { strFromU8, Unzip, UnzipInflate, type UnzipFile } from "fflate";
 import { ConverterError, throwIfAborted } from "@/lib/converters/error";
 import type { ConversionContext, ConversionLimits } from "@/lib/converters/types";
 
 const END_OF_CENTRAL_DIRECTORY = 0x06054b50;
 const CENTRAL_DIRECTORY_ENTRY = 0x02014b50;
+const UTF8_NAME_FLAG = 0x0800;
 const MAX_ZIP_COMMENT_BYTES = 65_535;
 const INPUT_CHUNK_BYTES = 64 * 1024;
 
 export type ZipEntryMetadata = {
   name: string;
+  /** The name as fflate decodes it from the entry's own header, used to match the two. */
+  headerName: string;
   compressedBytes: number;
   expandedBytes: number;
   compression: number;
@@ -26,11 +29,11 @@ export async function extractBoundedZip(
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   const metadata = inspectZipCentralDirectory(bytes, context.limits, shouldExtract);
-  const selectedNames = new Set(
-    metadata.filter((entry) => shouldExtract(entry) && !entry.directory).map((entry) => entry.name),
+  const selected = new Map(
+    metadata.filter((entry) => shouldExtract(entry) && !entry.directory).map((entry) => [entry.headerName, entry.name]),
   );
-  const entries = await inflateSelectedEntries(bytes, selectedNames, context);
-  if (entries.size !== selectedNames.size) {
+  const entries = await inflateSelectedEntries(bytes, selected, context);
+  if (entries.size !== selected.size) {
     throw new ConverterError(
       "invalid",
       "This archive has inconsistent file headers and could not be read safely.",
@@ -85,7 +88,6 @@ export function inspectZipCentralDirectory(
     );
   }
 
-  const decoder = new TextDecoder("utf-8", { fatal: false });
   const entries: ZipEntryMetadata[] = [];
   const names = new Set<string>();
   let selectedExpandedBytes = 0;
@@ -114,11 +116,14 @@ export function inspectZipCentralDirectory(
     ) {
       throw invalidArchive();
     }
-    const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameBytes));
+    const rawName = bytes.subarray(offset + 46, offset + 46 + nameBytes);
+    const headerName = strFromU8(rawName, !(flags & UTF8_NAME_FLAG));
+    const name = flags & UTF8_NAME_FLAG ? headerName : unflaggedName(rawName, headerName);
     if (!name || names.has(name)) throw invalidArchive();
     names.add(name);
     const entry = {
       name,
+      headerName,
       compressedBytes,
       expandedBytes,
       compression,
@@ -161,7 +166,8 @@ export function inspectZipCentralDirectory(
 
 function inflateSelectedEntries(
   bytes: Uint8Array,
-  selectedNames: Set<string>,
+  /** Names to extract, from the name in the entry's own header to the one to use. */
+  selected: ReadonlyMap<string, string>,
   context: ConversionContext,
 ) {
   return new Promise<Map<string, Uint8Array>>((resolve, reject) => {
@@ -194,7 +200,8 @@ function inflateSelectedEntries(
     };
 
     const unzip = new Unzip((file) => {
-      if (!selectedNames.has(file.name)) return;
+      const name = selected.get(file.name);
+      if (name === undefined) return;
       activeCount += 1;
       activeFiles.add(file);
       const chunks: Uint8Array[] = [];
@@ -220,7 +227,7 @@ function inflateSelectedEntries(
         }
         if (data.byteLength > 0) chunks.push(data.slice());
         if (final && !settled) {
-          entries.set(file.name, concatenate(chunks, entryBytes));
+          entries.set(name, concatenate(chunks, entryBytes));
           activeFiles.delete(file);
           activeCount -= 1;
           finishIfReady();
@@ -257,6 +264,15 @@ function concatenate(chunks: Uint8Array[], size: number) {
     offset += chunk.byteLength;
   }
   return output;
+}
+
+/** macOS writes UTF-8 names without setting the flag that says so. */
+function unflaggedName(bytes: Uint8Array, fallback: string) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return fallback;
+  }
 }
 
 function invalidArchive() {

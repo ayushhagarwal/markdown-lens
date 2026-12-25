@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { strToU8, unzipSync, strFromU8, zipSync } from "fflate";
 
 const editorOf = (page: Page) => page.locator('.cm-content[contenteditable="true"]:visible').first();
 const newDocument = (page: Page) => page.getByRole("button", { name: "New document" }).first().click();
@@ -318,4 +319,27 @@ test("HTML export is complete with many diagrams, and refuses a document it woul
   await exportHtml();
   await expect(page.getByText("Nothing was exported, because the preview is paused")).toBeVisible();
   expect(downloads).toBe(0);
+});
+
+test("a ZIP says which of its files were not opened", async ({ page }) => {
+  const bundle = {
+    name: "bundle.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(zipSync({ "notes.md": strToU8("# Notes\n\nKept"), "old.doc": strToU8("x"), "broken.json": strToU8("{") })),
+  };
+  await openEditor(page);
+  await page.locator('input[type="file"]').first().setInputFiles(bundle);
+  // Also in the list of imports, which phones keep in a closed panel.
+  await expect(page.getByText("2 files in “bundle.zip” were not opened: “old.doc”, “broken.json”.").filter({ visible: true }).first()).toBeVisible();
+  expect(await storedTexts(page)).toEqual(["# Notes\n\nKept"]);
+
+  await page.goto("/editor?tool=batch");
+  const dialog = page.getByRole("dialog", { name: "Batch convert to ZIP" });
+  await dialog.getByLabel("Files to batch convert").setInputFiles(bundle);
+  await dialog.getByRole("button", { name: /^Convert/ }).click();
+  await expect(dialog.getByText("1 document · 2 not converted")).toBeVisible();
+  const downloading = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: /^Download/ }).click();
+  const files = unzipSync(new Uint8Array(await readFile(await (await downloading).path())));
+  expect(strFromU8(files["conversion-report.md"])).toContain("old.doc**: It is not a supported format.");
 });

@@ -61,6 +61,14 @@ describe("links", () => {
     );
   });
 
+  test("moves links whose text has brackets", () => {
+    const bracketed = "![Figure \\[NASA\\]](assets/m.png) [Data \\[1\\]](assets/d.csv)";
+    expect(rewriteAssetLinks(bracketed, "assets/a", "markdown")).toBe(
+      "![Figure \\[NASA\\]](assets/a/m.png) [Data \\[1\\]](assets/a/d.csv)",
+    );
+    expect(rewriteAssetLinks(bracketed, "assets/a", "obsidian")).toBe("![[assets/a/m.png]] [[assets/a/d.csv|Data [1]]]");
+  });
+
   test("leaves other links alone", () => {
     const other = "[Site](https://example.com/assets/x.png) and ![](other/assets/x.png)";
     expect(rewriteAssetLinks(other, "assets/a", "markdown")).toBe(other);

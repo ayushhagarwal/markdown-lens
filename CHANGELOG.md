@@ -2,6 +2,19 @@
 
 All notable Markdown Lens changes are documented here.
 
+## v2.5.2 - 2026-12-25
+
+### Fixed
+
+- Word: code keeps its characters, indentation and line breaks. Table cells keep links, bold, italics, pictures and line breaks. Images keep the author's description, and superscript numbers such as m² no longer turn into footnotes that point nowhere.
+- ZIP: files that were not opened are named, in the editor and in the batch report. Archives made on a Mac with accented or non-Latin file names open, and many large files no longer make the whole ZIP fail.
+- EPUB: chapters with spaces or accents in their file names are no longer skipped, a chapter missing from the file is reported, and books with more than 100 files open. So do Word documents with more than 100 parts.
+- PowerPoint: pictures a browser cannot show, such as EMF and WMF, are reported instead of saved as broken images. Slide order and pictures are right in decks from tools that write full paths.
+- Excel: workbooks from tools that leave out cell references or prefix their elements keep all their values.
+- JSON and XML keep every value as written: long IDs, trailing zeros, repeated keys, comments, and the order of elements and text.
+- JPEGs with large colour profiles or other metadata open.
+- Exporting to ZIP moves images whose description has square brackets along with the rest.
+
 ## v2.5.1 - 2026-12-25
 
 ### Fixed

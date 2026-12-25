@@ -17,8 +17,6 @@ import { removeOcrCharacterSpaces } from "@/lib/cjk-text";
 import { ocrLanguageLabel } from "@/lib/ocr-languages";
 import { createOcrWorker } from "@/lib/ocr-worker";
 
-const MAX_IMAGE_HEADER_BYTES = 64 * 1024;
-
 export const imageConverter: LocalConverter = {
   id: "image",
   label: "Image with optional OCR",
@@ -105,10 +103,9 @@ export function formatExtractedText(text: string) {
 }
 
 async function imageDimensions(file: File, limits: ConversionLimits) {
-  const header = new Uint8Array(
-    await file.slice(0, MAX_IMAGE_HEADER_BYTES).arrayBuffer(),
-  );
-  const declared = parseImageHeader(header);
+  // The whole file, which is already within the asset limit: colour profiles and other
+  // metadata can put a JPEG's size far into it.
+  const declared = parseImageHeader(new Uint8Array(await file.arrayBuffer()));
   assertImageBudget(declared, limits);
   const decoded = await new Promise<{ width: number; height: number }>((resolve, reject) => {
     const image = new Image();

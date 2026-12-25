@@ -7,6 +7,7 @@ import {
   jsonConverter,
   xmlConverter,
 } from "@/lib/converters/text-converters";
+import { indentXml } from "@/lib/converters/indent-source";
 import { DEFAULT_CONVERSION_LIMITS } from "@/lib/converters/types";
 
 const context = {
@@ -53,6 +54,64 @@ describe("structured text converters", () => {
     );
     expect(result.markdown).toContain("```json");
     expect(result.markdown).toContain('"ready": true');
+  });
+
+  const converted = async (converter: typeof jsonConverter, source: string, name: string) =>
+    (await converter.convert(file([source], name, ""), {}, context)).markdown.split("\n").slice(3, -2).join("\n");
+
+  test("keeps JSON numbers, key order and repeated keys as written", async () => {
+    expect(await converted(
+      jsonConverter,
+      '{"id":9007199254740993,"price":2.50,"big":1e3,\t"b":-0.0,"2":null,"1":[],"id":{ },"s":"caf\\u00e9 \\"{,:}\\" \\\\"}',
+      "data.json",
+    )).toBe(`{
+  "id": 9007199254740993,
+  "price": 2.50,
+  "big": 1e3,
+  "b": -0.0,
+  "2": null,
+  "1": [],
+  "id": {},
+  "s": "café \\"{,:}\\" \\\\"
+}`);
+    const source = { a: [1, [2, { b: "x", c: [] }], true], d: { e: {} }, "f g": "\n" };
+    expect(await converted(jsonConverter, JSON.stringify(source), "nested.json")).toBe(JSON.stringify(source, null, 2));
+    expect(await converted(jsonConverter, " 12.0 ", "number.json")).toBe("12.0");
+    await expect(converted(jsonConverter, '{"a":1,}', "bad.json")).rejects.toThrow();
+  });
+
+  test("keeps XML elements in order, with their text, numbers and comments", async () => {
+    expect(await converted(
+      xmlConverter,
+      `<?xml version="1.0"?><!DOCTYPE doc [<!ENTITY co "AB">]><doc><title a="1 > 0">1</title><para>Say <em>very</em> <b>loud</b></para><title>2</title><!-- note --><n>0042</n><v>1.10 &amp; &co;</v><gap> </gap><e/><g>
+  <h>x</h></g><raw><![CDATA[<a> ]]></raw><p xml:space="preserve"> <i/> </p></doc>`,
+      "doc.xml",
+    )).toBe(`<?xml version="1.0"?>
+<!DOCTYPE doc [<!ENTITY co "AB">]>
+<doc>
+  <title a="1 > 0">1</title>
+  <para>Say <em>very</em> <b>loud</b></para>
+  <title>2</title>
+  <!-- note -->
+  <n>0042</n>
+  <v>1.10 &amp; &co;</v>
+  <gap> </gap>
+  <e/>
+  <g>
+    <h>x</h>
+  </g>
+  <raw><![CDATA[<a> ]]></raw>
+  <p xml:space="preserve"> <i/> </p>
+</doc>`);
+    const doctype = `<!DOCTYPE doc [<!ENTITY co "A > B"><!-- it's > --> ]>`;
+    expect(indentXml(`${doctype}<doc><a/></doc>`, 1_000)).toBe(`${doctype}\n<doc>\n  <a/>\n</doc>`);
+    await expect(converted(xmlConverter, "<a><b></a>", "bad.xml")).rejects.toThrow("Invalid XML");
+  });
+
+  test("stops before deep nesting makes the indentation enormous", async () => {
+    const depth = 100_000;
+    await expect(converted(jsonConverter, "[".repeat(depth) + "]".repeat(depth), "deep.json")).rejects.toThrow("more Markdown than");
+    await expect(converted(xmlConverter, "<a>".repeat(depth) + "</a>".repeat(depth), "deep.xml")).rejects.toThrow("more Markdown than");
   });
 
   test("removes executable HTML while preserving document content", async () => {
