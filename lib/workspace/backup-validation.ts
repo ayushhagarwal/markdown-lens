@@ -89,26 +89,72 @@ export function validateWorkspaceBackup(value: unknown): ValidatedWorkspaceBacku
 }
 
 /**
- * What to tell the user about a backup that was just downloaded: documents it leaves out, or
+ * Leaves out images that `validateWorkspaceBackup` refuses for their type (older versions stored
+ * SVG) or size, and shortens long image details, so that one image cannot block every document.
+ * Malformed values are left for validation to reject.
+ */
+export function fitBackupAssets<T>(value: T): { backup: T; omittedImages: number } {
+  if (!isRecord(value) || !Array.isArray(value.documents) || !Array.isArray(value.assets)) {
+    return { backup: value, omittedImages: 0 };
+  }
+  const omittedIds = new Set<unknown>();
+  const assets = value.assets.flatMap((asset: unknown) => {
+    if (!isRecord(asset)) return [asset];
+    const { mimeType, dataUrl } = asset;
+    const unsafe = typeof mimeType === "string" && !isSafeImageAssetMimeType(mimeType);
+    const tooLarge = typeof dataUrl === "string" && decodedSize(dataUrl) > MAX_WORKSPACE_BACKUP_ASSET_BYTES;
+    if (unsafe || tooLarge) {
+      omittedIds.add(asset.id);
+      return [];
+    }
+    const fitted = { ...asset };
+    for (const key of ["name", "altText", "sourceLocation"]) {
+      if (key in fitted) fitted[key] = truncate(fitted[key], MAX_SHORT_TEXT_LENGTH);
+    }
+    return [fitted];
+  });
+  if (!omittedIds.size) return { backup: { ...value, assets }, omittedImages: 0 };
+  const documents = value.documents.map((document: unknown) =>
+    isRecord(document) && Array.isArray(document.assetIds)
+      ? { ...document, assetIds: document.assetIds.filter((id: unknown) => !omittedIds.has(id)) }
+      : document,
+  );
+  return { backup: { ...value, documents, assets }, omittedImages: omittedIds.size };
+}
+
+/**
+ * What to tell the user about a backup that was just downloaded: what it leaves out, or
  * that it is too big for `parseWorkspaceBackupFile` and `validateWorkspaceBackup` to restore.
  */
 export function workspaceBackupWarning({
   backup,
   omittedTitles,
+  omittedImages,
   fileBytes,
 }: {
   backup: WorkspaceBackup;
   omittedTitles: readonly string[];
+  omittedImages: number;
   fileBytes: number;
 }) {
   const advice = "Use “Export all as Markdown (.zip)” to keep a full copy.";
   if (!canRestoreBackup(backup, fileBytes)) {
     return `This backup is over the restore limits, so Markdown Lens can’t restore it. ${advice}`;
   }
-  if (!omittedTitles.length) return null;
-  const named = omittedTitles.slice(0, 3).map((title) => `“${truncate(title, 60)}”`).join(", ");
-  const rest = omittedTitles.length > 3 ? ` and ${omittedTitles.length - 3} more` : "";
-  return `The backup leaves out ${named}${rest}: too large for a backup file. ${advice}`;
+  const problems: string[] = [];
+  if (omittedTitles.length) {
+    const named = omittedTitles.slice(0, 3).map((title) => `“${truncate(title, 60)}”`).join(", ");
+    const rest = omittedTitles.length > 3 ? ` and ${omittedTitles.length - 3} more` : "";
+    problems.push(`The backup leaves out ${named}${rest}: too large for a backup file.`);
+  }
+  if (omittedImages) {
+    problems.push(`The backup leaves out ${describeImages(omittedImages)} of a type or size it can’t hold, such as SVG.`);
+  }
+  return problems.length ? `${problems.join(" ")} ${advice}` : null;
+}
+
+export function describeImages(count: number) {
+  return `${count.toLocaleString()} image${count === 1 ? "" : "s"}`;
 }
 
 function canRestoreBackup(backup: WorkspaceBackup, fileBytes: number) {
@@ -242,7 +288,7 @@ function validateDocumentSource(value: unknown, path: string): DocumentSource {
     size: expectNonNegativeInteger(source.size, `${path}.size`),
     ...(source.lastModified === undefined
       ? {}
-      : { lastModified: expectTimestamp(source.lastModified, `${path}.lastModified`) }),
+      : { lastModified: expectFileTime(source.lastModified, `${path}.lastModified`) }),
     ...(source.detectedFormat === undefined
       ? {}
       : {
@@ -357,13 +403,17 @@ function validateBackupAsset(value: unknown, path: string) {
   };
 }
 
+function decodedSize(dataUrl: string) {
+  const padding = dataUrl.endsWith("==") ? 2 : dataUrl.endsWith("=") ? 1 : 0;
+  return ((dataUrl.length - dataUrl.indexOf(",") - 1) / 4) * 3 - padding;
+}
+
 function validateDataUrl(value: string, expectedMimeType: string, path: string) {
   const match = /^data:([^;,]{1,1024});base64,([A-Za-z0-9+/]*={0,2})$/.exec(value);
   if (!match || match[2].length % 4 !== 0 || match[1] !== expectedMimeType) {
     throw invalid(`${path}.dataUrl is not valid Base64 data for its MIME type.`);
   }
-  const padding = match[2].endsWith("==") ? 2 : match[2].endsWith("=") ? 1 : 0;
-  const decodedBytes = (match[2].length / 4) * 3 - padding;
+  const decodedBytes = decodedSize(value);
   if (decodedBytes > MAX_WORKSPACE_BACKUP_ASSET_BYTES) {
     throw invalid(`${path}.dataUrl exceeds the per-asset restore limit.`);
   }
@@ -474,6 +524,11 @@ function expectTimestamp(value: unknown, path: string) {
     throw invalid(`${path} is outside the supported date range.`);
   }
   return timestamp;
+}
+
+/** A file's own date, which unlike the app's timestamps can be before 1970. */
+function expectFileTime(value: unknown, path: string) {
+  return typeof value === "number" && value < 0 ? -expectTimestamp(-value, path) : expectTimestamp(value, path);
 }
 
 function expectNonNegativeInteger(value: unknown, path: string) {

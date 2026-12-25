@@ -175,6 +175,91 @@ test("reloading from disk keeps the replaced draft in Versions", async ({ page }
   await expect(editorOf(page)).toHaveText("From disk, first edit, second edit");
 });
 
+test("saving writes the document it was used in, even when another opens at once", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "needs the File System Access API");
+  await page.addInitScript(() => {
+    const file = async () => (await navigator.storage.getDirectory()).getFileHandle("notes.md", { create: true });
+    Object.assign(window, {
+      readNotes: async () => (await (await file()).getFile()).text(),
+      showOpenFilePicker: async () => [await file()],
+    });
+  });
+  const onDisk = () => page.evaluate(() => (window as unknown as { readNotes: () => Promise<string> }).readNotes());
+  await openEditor(page);
+  await page.getByRole("button", { name: "Open file", exact: true }).click();
+  await expect(editorOf(page)).toHaveText("");
+  await editorOf(page).click();
+  await page.keyboard.type("My notes");
+  await page.getByRole("button", { name: "New document" }).first().evaluate((button) => {
+    const mac = navigator.platform.startsWith("Mac");
+    const save = new KeyboardEvent("keydown", { key: "s", code: "KeyS", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true });
+    document.activeElement?.dispatchEvent(save);
+    (button as HTMLElement).click();
+  });
+  await expect(page.getByText("Saved to notes.md.")).toBeVisible();
+  expect(await onDisk()).toBe("My notes");
+  await expect(editorOf(page)).toHaveText("");
+});
+
+const pasteImage = (page: Page) =>
+  editorOf(page).evaluate((element) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" }));
+    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  });
+
+test("text typed while a pasted image is saved stays", async ({ page }) => {
+  // Keeps the image's transaction open until the typing is done.
+  await page.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+      const wait = () => {
+        if (!("typingDone" in window)) this.count().onsuccess = wait;
+      };
+      if (this.name === "assets") wait();
+      return put.apply(this, args);
+    };
+  });
+  await openEditor(page);
+  await newDocument(page);
+  await expect(editorOf(page)).toHaveText("");
+  await editorOf(page).click();
+  await page.keyboard.type("Replace me");
+  await page.keyboard.press("ControlOrMeta+a");
+  await pasteImage(page);
+  await page.keyboard.type("Typed meanwhile");
+  await expect(editorOf(page)).toHaveText("Typed meanwhile");
+  await page.evaluate(() => Object.assign(window, { typingDone: true }));
+  await expect.poll(() => storedTexts(page)).toEqual(["![Pasted image](assets/shot.png)\nTyped meanwhile"]);
+});
+
+test("pasting an image keeps what another tab saved", async ({ page }) => {
+  await openEditor(page);
+  await newDocument(page);
+  await expect(editorOf(page)).toHaveText("");
+  await editorOf(page).click();
+  await page.keyboard.type("Mine");
+  await expect.poll(() => storedTexts(page)).toEqual(["Mine"]);
+  // Another tab's save, before this one hears about it.
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("markdown-lens-workspace");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const transaction = db.transaction("documents", "readwrite");
+    const store = transaction.objectStore("documents");
+    const all = store.getAll();
+    all.onsuccess = () => {
+      const mine = all.result.find((record) => record.markdown === "Mine");
+      store.put({ ...mine, markdown: "Theirs", updatedAt: mine.updatedAt + 1_000 });
+    };
+    await new Promise((resolve) => { transaction.oncomplete = resolve; });
+    db.close();
+  });
+  await pasteImage(page);
+  await expect.poll(async () => (await storedTexts(page)).sort()).toEqual(["Mine\n![Pasted image](assets/shot.png)\n", "Theirs"]);
+});
+
 test("a dialog that cannot be downloaded leaves the editor open", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "desktop command palette");
   await openEditor(page);

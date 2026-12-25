@@ -16,6 +16,12 @@ All notable Markdown Lens changes are documented here.
 - Cancelling OCR of a scanned PDF stops it right away and the next file opens. It used to stay on "Reading scanned page" and block every file after it. Stop in Batch convert works the same way.
 - Cancelling OCR of an image stops it. It used to carry on and open the document anyway.
 - A document you renamed keeps its name when you start typing in it, and typing in one empty document no longer renames another.
+- Saving to a file and switching documents right away writes the document you saved. It used to write the other one's text into the file.
+- Text typed while a pasted image is being saved is kept, and pasting an image no longer overwrites what another tab saved.
+- One old SVG image or a very long image description no longer stops a whole backup from being restored. The backup leaves out what it cannot hold and says so.
+- Converting a file dated before 1970 no longer makes its document disappear after a reload. Documents lost that way come back.
+- Format document keeps table rows without a pipe in their table, leaves code that quotes a fence alone, numbers `1.` and `1)` lists separately, and no longer turns a line at the top into front matter.
+- The table editor no longer opens on tables inside comments, HTML and indented code, where it could remove the closing tag.
 
 ## v2.4.0 - 2026-12-23
 

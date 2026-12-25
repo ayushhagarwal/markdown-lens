@@ -300,7 +300,8 @@ export function useLocalFiles({
     try {
       const document = await persistActiveDraft();
       if (!document) return false;
-      const text = markdownRef.current;
+      // Not the text on screen: another document may have been opened while this one was saved.
+      const text = document.markdown;
       const link = linksRef.current[document.id];
       if (!link || options?.forceSaveAs) return await saveAs(document, text);
       return await writeLinked(document, link, text, false);

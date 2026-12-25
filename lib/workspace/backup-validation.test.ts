@@ -61,6 +61,13 @@ describe("workspace backup validation", () => {
     expect(() => validateStoredDocumentRecord({ ...document, title: 42 })).toThrow("title");
   });
 
+  test("accepts a file dated before 1970", () => {
+    const source = { name: "old.docx", mimeType: "", size: 1, lastModified: -86_400_000 };
+    const document = createDocumentRecord({ title: "Old", markdown: "text", source });
+    expect(validateStoredDocumentRecord(document).source).toEqual(source);
+    expect(() => validateStoredDocumentRecord({ ...document, updatedAt: -1 })).toThrow("updatedAt");
+  });
+
   test("rejects unknown fields and malformed Base64", () => {
     const document = {
       ...createDocumentRecord({ title: "Invalid", markdown: "not restored" }),
@@ -149,18 +156,19 @@ describe("workspace backup validation", () => {
       assets: [],
     });
     const small = backup([createDocumentRecord({ title: "Small", markdown: "text" })]);
-    expect(workspaceBackupWarning({ backup: small, omittedTitles: [], fileBytes: 100 })).toBeNull();
-    expect(workspaceBackupWarning({ backup: small, omittedTitles: ["A", "B", "C", "D"], fileBytes: 100 })).toContain(
+    expect(workspaceBackupWarning({ backup: small, omittedTitles: [], omittedImages: 0, fileBytes: 100 })).toBeNull();
+    expect(workspaceBackupWarning({ backup: small, omittedTitles: ["A", "B", "C", "D"], omittedImages: 0, fileBytes: 100 })).toContain(
       "leaves out “A”, “B”, “C” and 1 more",
     );
+    expect(workspaceBackupWarning({ backup: small, omittedTitles: [], omittedImages: 1, fileBytes: 100 })).toContain("leaves out 1 image of a type or size");
     expect(
-      workspaceBackupWarning({ backup: small, omittedTitles: [], fileBytes: MAX_WORKSPACE_BACKUP_FILE_BYTES + 1 }),
+      workspaceBackupWarning({ backup: small, omittedTitles: [], omittedImages: 0, fileBytes: MAX_WORKSPACE_BACKUP_FILE_BYTES + 1 }),
     ).toContain("can’t restore it");
     // Each document fits, but together they pass the total Markdown limit.
     const large = Array.from({ length: 4 }, (_, index) => ({
       ...createDocumentRecord({ title: "Large", markdown: "x".repeat(7 * 1024 * 1024) }),
       id: `large-${index}`,
     }));
-    expect(workspaceBackupWarning({ backup: backup(large), omittedTitles: [], fileBytes: 100 })).toContain("can’t restore it");
+    expect(workspaceBackupWarning({ backup: backup(large), omittedTitles: [], omittedImages: 0, fileBytes: 100 })).toContain("can’t restore it");
   });
 });

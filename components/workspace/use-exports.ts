@@ -136,13 +136,13 @@ export function useExports({ markdown, activeDocument, persistActiveDraft, curre
 
   async function downloadWorkspaceBackup() {
     if (!(await persistActiveDraft()) && activeDocument) return;
-    const { backup, omittedTitles } = await exportWorkspace();
+    const { backup, omittedTitles, omittedImages } = await exportWorkspace();
     const file = new Blob([JSON.stringify(backup)], { type: "application/json" });
     downloadBlob(
       file,
       `markdown-lens-workspace-${new Date().toISOString().slice(0, 10)}.markdownlens.json`,
     );
-    const warning = workspaceBackupWarning({ backup, omittedTitles, fileBytes: file.size });
+    const warning = workspaceBackupWarning({ backup, omittedTitles, omittedImages, fileBytes: file.size });
     if (warning) notify({ message: warning, tone: "error", duration: LONG_WARNING_DURATION });
   }
 

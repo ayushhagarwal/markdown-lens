@@ -89,9 +89,9 @@ describe("IndexedDB workspace", () => {
       {
         id: "asset-1",
         documentId: first.id,
-        name: "diagram.txt",
-        mimeType: "text/plain",
-        blob: new NodeBlob(["asset body"], { type: "text/plain" }) as unknown as Blob,
+        name: "diagram.png",
+        mimeType: "image/png",
+        blob: new NodeBlob(["asset body"], { type: "image/png" }) as unknown as Blob,
       },
     ]);
     await saveDocument({ ...savedFirst, assetIds: ["asset-1"] });
@@ -104,11 +104,46 @@ describe("IndexedDB workspace", () => {
     expect(backup.documents.some((document) => document.id === large.id)).toBe(false);
     await permanentlyDeleteDocument(large.id);
     expect(backup.documents.some((document) => document.id === first.id)).toBe(true);
-    expect(backup.assets[0].dataUrl).toMatch(/^data:text\/plain;base64,/);
+    expect(backup.assets[0].dataUrl).toMatch(/^data:image\/png;base64,/);
 
     await permanentlyDeleteDocument(first.id);
     expect(await getDocument(first.id)).toBeUndefined();
     expect(await getDocumentAssets(first.id, ["asset-1"])).toEqual([]);
+  });
+
+  test("an image a backup cannot hold does not stop the rest from being restored", async () => {
+    const document = await addDocument({
+      ...createDocumentRecord({ title: "Pictures", markdown: "![a](assets/a.png)" }),
+      assetIds: ["old-svg", "long-alt"],
+    });
+    const blob = (type: string) => new NodeBlob(["image"], { type }) as unknown as Blob;
+    await putAssets([
+      { id: "old-svg", documentId: document.id, name: "a.svg", mimeType: "image/svg+xml", blob: blob("image/svg+xml") },
+      { id: "long-alt", documentId: document.id, name: "a.png", mimeType: "IMAGE/PNG", altText: "a".repeat(2_000), blob: blob("") },
+    ]);
+    const { backup, omittedImages } = await exportWorkspace();
+    expect(omittedImages).toBe(1);
+    await permanentlyDeleteDocument(document.id);
+    expect(await importWorkspace(backup)).toMatchObject({ restored: 1, omittedImages: 0 });
+    expect((await getDocument(document.id))?.assetIds).toEqual(["long-alt"]);
+
+    // A backup downloaded before images were checked on export.
+    await permanentlyDeleteDocument(document.id);
+    const image = { documentId: document.id, name: "a", altText: "a".repeat(2_000) };
+    const older = {
+      format: "markdown-lens-workspace",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      documents: [document],
+      assets: [
+        { ...image, id: "old-svg", mimeType: "image/svg+xml", dataUrl: "data:image/svg+xml;base64,PHN2Zz4=" },
+        { ...image, id: "long-alt", mimeType: "image/png", dataUrl: "data:image/png;base64,aGVsbG8=" },
+      ],
+    };
+    expect(await importWorkspace(older)).toMatchObject({ restored: 1, omittedImages: 1 });
+    const assets = await getDocumentAssets(document.id, ["old-svg", "long-alt"]);
+    expect(assets.map((asset) => asset.altText?.length)).toEqual([1_024]);
+    await permanentlyDeleteDocument(document.id);
   });
 
   test("validates and restores versioned workspace backups", async () => {
@@ -187,7 +222,7 @@ describe("IndexedDB workspace", () => {
       [{ ...image, id: "taken", documentId: changed.id }, { ...image, id: "taken-too", documentId: missing.id }],
     );
 
-    expect(await importWorkspace(contents)).toEqual({ restored: 2, copied: 1, unchanged: 1 });
+    expect(await importWorkspace(contents)).toEqual({ restored: 2, copied: 1, unchanged: 1, omittedImages: 0 });
     expect((await getDocument(changed.id))?.markdown).toBe("new text");
     expect((await getDocument(trashed.id))?.deletedAt).toBeUndefined();
     expect(await getDocument(missing.id)).toMatchObject({ markdown: "gone", assetIds: ["taken-too"] });
@@ -197,7 +232,7 @@ describe("IndexedDB workspace", () => {
     expect(await getDocumentAssets(copy!.id, copy!.assetIds)).toHaveLength(1);
 
     // The same backup again adds nothing.
-    expect(await importWorkspace(contents)).toEqual({ restored: 0, copied: 0, unchanged: 4 });
+    expect(await importWorkspace(contents)).toEqual({ restored: 0, copied: 0, unchanged: 4, omittedImages: 0 });
   });
 
   test("renaming keeps text another tab saved since", async () => {

@@ -83,7 +83,7 @@ export type MarkdownScan = {
   unclosedFences: ScannedLine[];
 };
 
-type ListFrame = { id: number; column: number; contentColumn: number; ordered: boolean };
+type ListFrame = { id: number; column: number; contentColumn: number; ordered: boolean; marker: string };
 
 const QUOTE = /^(?: {0,3}>[ \t]?)+/;
 const FENCE_OPEN = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
@@ -105,6 +105,8 @@ const RAW_HTML = /^ {0,3}<(script|pre|style|textarea)(?=[\s>]|$)/i;
 const HTML_BLOCK =
   /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[\s/>]|$)/i;
 const HTML_TAG_LINE = /^ {0,3}<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>\s*$/;
+const FOOTNOTE_DEFINITION = /^ {0,3}\[\^[^\]\s]+\]:/;
+const OTHER_HTML = /^ {0,3}<[?!]/;
 const DELIMITER_CELL = /^:?-+:?$/;
 const CLOSING_HASHES = /(?:^|[ \t]+)#+[ \t]*$/;
 
@@ -123,7 +125,7 @@ export function splitLines(markdown: string) {
   return lines;
 }
 
-function indentWidth(text: string) {
+export function indentWidth(text: string) {
   let width = 0;
   for (let index = 0; index < text.length; index++) {
     const code = text.charCodeAt(index);
@@ -315,6 +317,23 @@ export function isTopLevel(line: ScannedLine) {
   return line.prefix === 0 && !line.listContext && line.indent <= 3;
 }
 
+/**
+ * Whether a line after a table's rows ends the table. Any other text is one more row, even
+ * without a pipe. `line` has no blockquote prefix or list indentation.
+ */
+export function endsTable(line: string) {
+  if (!line.trim() || indentWidth(line) > 3) return true;
+  const fence = FENCE_OPEN.exec(line);
+  if (fence) return fence[2][0] !== "`" || !fence[3].includes("`");
+  return [ATX, BULLET, ORDERED, HR, QUOTE, MATH_FENCE, FOOTNOTE_DEFINITION, COMMENT_OPEN, RAW_HTML, HTML_BLOCK, HTML_TAG_LINE, OTHER_HTML]
+    .some((block) => block.test(line));
+}
+
+/** Matches the blockquote prefix of a line in a fence. Any further `>` is part of the code. */
+function fenceQuotePrefix(quoteDepth: number, text: string) {
+  return quoteDepth ? new RegExp(`^(?: {0,3}>[ \\t]?){1,${quoteDepth}}`).exec(text) : null;
+}
+
 function frontMatterEnd(lines: { text: string }[]) {
   const first = lines[0]?.text.trimEnd();
   if (first !== "---" && first !== "+++") return -1;
@@ -343,7 +362,7 @@ export function scanMarkdown(markdown: string): MarkdownScan {
   let stack: ListFrame[] = [];
   let listCounter = 0;
   let tableCounter = 0;
-  let table: { id: number; columns: number; awaitingDelimiter: boolean } | null = null;
+  let table: { id: number; columns: number; column: number; awaitingDelimiter: boolean } | null = null;
 
   const popLists = (indent: number) => {
     while (stack.length && indent < stack[stack.length - 1].contentColumn) stack.pop();
@@ -360,7 +379,7 @@ export function scanMarkdown(markdown: string): MarkdownScan {
       continue;
     }
 
-    const quote = mode === "normal" || mode === "fence" ? QUOTE.exec(text) : null;
+    const quote = mode === "fence" && fence ? fenceQuotePrefix(fence.quoteDepth, text) : mode === "normal" ? QUOTE.exec(text) : null;
     const prefix = quote ? quote[0].length : 0;
     const quoteDepth = quote ? quote[0].split(">").length - 1 : 0;
     const content = text.slice(prefix);
@@ -453,7 +472,8 @@ export function scanMarkdown(markdown: string): MarkdownScan {
         prevBlank = false;
         return;
       }
-      if (hasUnescapedPipe(content) && !FENCE_OPEN.test(content) && !ATX.test(content)) {
+      const nested = indent - table.column;
+      if (nested >= 0 && !endsTable(" ".repeat(nested) + content.trimStart())) {
         line.role = "table";
         line.table = { tableId: table.id, row: "body", columns: table.columns };
         prevBlank = false;
@@ -590,7 +610,8 @@ export function scanMarkdown(markdown: string): MarkdownScan {
       const header = delimiter ? splitTableCells(content) : null;
       if (delimiter && header && header.length === delimiter.length) {
         tableCounter += 1;
-        table = { id: tableCounter, columns: header.length, awaitingDelimiter: true };
+        const column = Math.min(indent, stack[stack.length - 1]?.contentColumn ?? 0);
+        table = { id: tableCounter, columns: header.length, column, awaitingDelimiter: true };
         line.role = "table";
         line.table = { tableId: tableCounter, row: "header", columns: header.length };
         prevBlank = false;
@@ -635,8 +656,10 @@ export function scanMarkdown(markdown: string): MarkdownScan {
     let frameIndex = stack.length - 1;
     while (frameIndex >= 0 && column < stack[frameIndex].column) frameIndex -= 1;
     const frame = frameIndex >= 0 ? stack[frameIndex] : undefined;
-    const sibling = frame !== undefined && column < frame.contentColumn && frame.ordered === isOrdered;
-    if (!sibling && prevParagraph && (empty || (isOrdered && number !== 1))) return null;
+    const sameKind = frame !== undefined && column < frame.contentColumn && frame.ordered === isOrdered;
+    // `1)` after `1.` starts a new list. Bullets are not split, because the formatter makes them all `-`.
+    const sibling = sameKind && (!ordered || frame.marker === ordered[3]);
+    if (!sameKind && prevParagraph && (empty || (isOrdered && number !== 1))) return null;
 
     stack.length = frameIndex + 1;
     let listId: number;
@@ -647,7 +670,7 @@ export function scanMarkdown(markdown: string): MarkdownScan {
       if (frame && column < frame.contentColumn) stack.pop();
       listCounter += 1;
       listId = listCounter;
-      stack.push({ id: listId, column, contentColumn, ordered: isOrdered });
+      stack.push({ id: listId, column, contentColumn, ordered: isOrdered, marker: isOrdered ? match[3] : match[2] });
     }
 
     return {

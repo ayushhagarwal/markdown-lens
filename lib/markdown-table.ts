@@ -1,4 +1,5 @@
 import Papa from "papaparse";
+import { endsTable, indentWidth, scanMarkdown, type ScannedLine } from "@/lib/markdown-scan";
 
 export type TableAlignment = "left" | "center" | "right" | null;
 
@@ -14,8 +15,6 @@ export type SortDirection = "asc" | "desc";
 
 const DELIMITER_CELL = /^:?-+:?$/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-const BLOCK_START = /^ {0,3}(?:#{1,6}(?:\s|$)|>|`{3,}|~{3,})/;
-const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 
 /* ------------------------------------------------------------------------ */
 /* Construction                                                             */
@@ -132,19 +131,11 @@ function parseAlignment(cell: string): TableAlignment {
   return null;
 }
 
-function indentation(line: string) {
-  return line.length - line.replace(/^[ \t]+/, "").length;
-}
-
 function delimiterAlignments(line: string): TableAlignment[] | null {
-  if (!line.includes("|") || indentation(line) > 3) return null;
+  if (!line.includes("|") || indentWidth(line) > 3) return null;
   const cells = splitTableRow(line);
   if (!cells.every((cell) => DELIMITER_CELL.test(cell))) return null;
   return cells.map(parseAlignment);
-}
-
-function endsTableBody(line: string) {
-  return !line.trim() || BLOCK_START.test(line) || THEMATIC_BREAK.test(line);
 }
 
 /** Parses a table whose header is `lines[start]`; returns the index of its last line. */
@@ -152,7 +143,7 @@ function parseTableLines(lines: readonly string[], start: number): { table: Tabl
   const headerLine = lines[start];
   const delimiterLine = lines[start + 1];
   if (headerLine === undefined || delimiterLine === undefined) return null;
-  if (!headerLine.trim() || indentation(headerLine) > 3 || endsTableBody(headerLine)) return null;
+  if (endsTable(headerLine)) return null;
   const alignments = delimiterAlignments(delimiterLine);
   if (!alignments) return null;
   const headers = splitTableRow(headerLine);
@@ -162,7 +153,7 @@ function parseTableLines(lines: readonly string[], start: number): { table: Tabl
   let end = start + 1;
   for (let index = start + 2; index < lines.length; index += 1) {
     const line = lines[index];
-    if (endsTableBody(line)) break;
+    if (endsTable(line)) break;
     rows.push(padCells(splitTableRow(line), headers.length));
     end = index;
   }
@@ -171,7 +162,7 @@ function parseTableLines(lines: readonly string[], start: number): { table: Tabl
 
 /**
  * Finds the pipe table containing `offset` (inclusive of both ends of the block).
- * Tables inside fenced code blocks are ignored.
+ * Tables inside code blocks, HTML blocks and comments are ignored.
  */
 export function findTableAt(markdown: string, offset: number): TableRange | null {
   const lines = markdown.split("\n");
@@ -184,6 +175,7 @@ export function findTableAt(markdown: string, offset: number): TableRange | null
   const lineEnd = (index: number) => starts[index] + lines[index].replace(/\r$/, "").length;
   const contentLines = lines.map((line) => line.replace(/\r$/, ""));
 
+  let scanned: ScannedLine[] | undefined;
   let fence: { character: string; length: number } | null = null;
   for (let index = 0; index < contentLines.length; index += 1) {
     const line = contentLines[index];
@@ -199,6 +191,8 @@ export function findTableAt(markdown: string, offset: number): TableRange | null
     }
     const parsed = parseTableLines(contentLines, index);
     if (!parsed) continue;
+    scanned ??= scanMarkdown(markdown).lines;
+    if (scanned[index].kind === "comment" || scanned[index].kind === "html") continue;
     const from = starts[index];
     const to = lineEnd(parsed.end);
     if (offset >= from && offset <= to) return { from, to, table: parsed.table };

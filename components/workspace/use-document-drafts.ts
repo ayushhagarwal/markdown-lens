@@ -33,6 +33,7 @@ const TYPING_WINDOW_MS = 3_000;
 /** What the editor holds: its text, and the stored record that text was typed on. */
 type Draft = { session: number; document: DocumentRecord | undefined; markdown: string };
 type PendingSave = { document: DocumentRecord; markdown: string };
+type NewAsset = Omit<DocumentAsset, "documentId">;
 
 type UseDocumentDraftsOptions = {
   ready: boolean;
@@ -125,10 +126,19 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
     if (!waiting.some((draft) => draft.document?.id === id && draft.markdown !== saved)) clearDraftJournal(id);
   }, []);
 
-  /** Saves text as `document`. Returns the stored record, or null when it could not be saved. */
-  const writeDraft = useCallback(async (document: DocumentRecord, text: string): Promise<DocumentRecord | null> => {
+  /** Saves text, and any new files, as `document`. Returns the stored record, or null when it could not be saved. */
+  const writeDraft = useCallback(async (
+    document: DocumentRecord,
+    text: string,
+    files: readonly NewAsset[] = [],
+  ): Promise<DocumentRecord | null> => {
+    // The same list when there are no files: a new one makes the preview load its images and draw its diagrams again.
+    const withFiles = (record: DocumentRecord) =>
+      files.length ? { ...record, assetIds: [...record.assetIds, ...files.map((file) => file.id)] } : record;
+    // Before the text, so that a file that cannot be stored leaves the document as it was.
+    const storeFiles = (documentId: string) => putAssets(files.map((file) => ({ ...file, documentId })));
     let base = newestRecord(document);
-    if (base.markdown === text) {
+    if (base.markdown === text && !files.length) {
       settleJournal(base.id, text);
       setSaveState((state) => (state === "saving" ? "saved" : state));
       return base;
@@ -136,7 +146,9 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
     setSaveState("saving");
     savingRef.current = { documentId: base.id, markdown: text };
     try {
-      const save = () => saveDocument({ ...base, title: titleFor(base, text), markdown: text }, { expectedUpdatedAt: base.updatedAt });
+      const save = () =>
+        saveDocument(withFiles({ ...base, title: titleFor(base, text), markdown: text }), { expectedUpdatedAt: base.updatedAt });
+      await storeFiles(base.id);
       const saved = await save().catch((error: unknown) => {
         // Another tab renamed or trashed it: the text is still the one this draft was typed on.
         if (!(error instanceof DocumentConflictError) || error.current.markdown !== base.markdown) throw error;
@@ -145,17 +157,23 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
       });
       adoptSaved(saved);
       settleJournal(saved.id, text);
-      const history = await recordDocumentVersion(saved.id, base.markdown, saved.updatedAt, {
-        force: removesMuchText(base.markdown, text),
-      });
-      if (draftRef.current.document?.id === saved.id) setVersions(history);
+      if (base.markdown !== text) {
+        const history = await recordDocumentVersion(saved.id, base.markdown, saved.updatedAt, {
+          force: removesMuchText(base.markdown, text),
+        });
+        if (draftRef.current.document?.id === saved.id) setVersions(history);
+      }
       setSaveState("saved");
       return saved;
     } catch (error) {
       if (error instanceof DocumentConflictError) {
         // Another tab saved this document first. Keep both: theirs stays, ours becomes a copy.
         try {
-          const copy = await copyDocument(base, { title: `${base.title} (edited in another tab)`, markdown: text });
+          let copy = await copyDocument(base, { title: `${base.title} (edited in another tab)`, markdown: text });
+          if (files.length) {
+            copy = await saveDocument(withFiles(copy));
+            await storeFiles(copy.id);
+          }
           savedRecordsRef.current.set(copy.id, copy);
           clearDraftJournal(base.id, text);
           // Text still waiting to be saved was typed on ours, so it follows the copy.
@@ -190,15 +208,18 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
     }
   }, [adoptSaved, newestRecord, notify, settleJournal]);
 
-  /** Flushes the editor into the workspace. Resolves null when the save failed, undefined with no document open. */
-  const persistActiveDraft = useCallback(
-    () => enqueue<DocumentRecord | null | undefined>(async () => {
-      const { document, markdown: text } = draftRef.current;
+  /**
+   * Flushes the document open now into the workspace, even if another is open by the time the
+   * queue gets to it. Resolves null when the save failed, undefined with no document open.
+   */
+  const persistActiveDraft = useCallback(() => {
+    const draft = draftRef.current;
+    return enqueue<DocumentRecord | null | undefined>(async () => {
+      const { document, markdown: text } = draft;
       if (!readyRef.current || !document) return document;
       return writeDraft(document, text);
-    }),
-    [enqueue, readyRef, writeDraft],
-  );
+    });
+  }, [enqueue, readyRef, writeDraft]);
 
   /** Saves the text of a document the editor no longer shows. */
   const saveInBackground = useCallback((document: DocumentRecord, text: string) => {
@@ -358,23 +379,14 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
     await refreshDocuments();
   }, [enqueue, nextDocument, openInEditor, refreshDocuments]);
 
-  /** Adds files to the open document. False when no document is open. */
-  const addAssets = useCallback((files: readonly Omit<DocumentAsset, "documentId">[]) => enqueue(async () => {
-    const { document, markdown: text } = draftRef.current;
-    if (!document) return false;
-    const base = newestRecord(document);
-    const saved = await saveDocument({
-      ...base,
-      title: titleFor(base, text),
-      markdown: text,
-      assetIds: [...base.assetIds, ...files.map((file) => file.id)],
+  /** Adds files to the open document. False when no document is open or the save failed. */
+  const addAssets = useCallback((files: readonly NewAsset[]) => {
+    const draft = draftRef.current;
+    return enqueue(async () => {
+      const { document, markdown: text } = draft;
+      return document !== undefined && (await writeDraft(document, text, files)) !== null;
     });
-    // Before the record is shown, because showing it loads its assets.
-    await putAssets(files.map((file) => ({ ...file, documentId: saved.id })));
-    adoptSaved(saved);
-    setSaveState("saved");
-    return true;
-  }), [adoptSaved, enqueue, newestRecord]);
+  }, [enqueue, writeDraft]);
 
   /**
    * Puts the text on screen in the version list, then replaces it with `text`. False, with

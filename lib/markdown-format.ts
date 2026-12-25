@@ -97,7 +97,8 @@ export function formatMarkdown(markdown: string, options: MarkdownFormatOptions 
     if (line.role === "hr" && isThematicBreak(line.content)) {
       const previous = lines[index - 1];
       const afterParagraph = previous?.kind === "text" && previous.role === "paragraph";
-      if (isTopLevel(line)) emit("---", true, true);
+      // `---` on the first line would open front matter.
+      if (isTopLevel(line)) emit(out.length ? "---" : "***", true, true);
       else if (!afterParagraph) emit(quote + leadingWhitespace(line.content) + "---");
       else emit(line.text.trimEnd());
       continue;

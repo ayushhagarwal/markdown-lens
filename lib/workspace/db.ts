@@ -11,11 +11,14 @@ import {
   type WorkspaceBackup,
 } from "@/lib/workspace/types";
 import {
+  describeImages,
+  fitBackupAssets,
   fitDocumentLimits,
   validateDocumentRecord,
   validateStoredDocumentRecord,
   validateWorkspaceBackup,
 } from "@/lib/workspace/backup-validation";
+import { normalizeMimeType } from "@/lib/asset-mime";
 import { blobToDataUrl } from "@/lib/bytes";
 
 const DATABASE_NAME = "markdown-lens-workspace";
@@ -531,8 +534,8 @@ export async function getDocumentAssets(documentId: string, assetIds: readonly s
 }
 
 /**
- * Builds a workspace backup. Documents that a backup cannot hold are left out, and their
- * titles returned so the caller can say so.
+ * Builds a workspace backup. Documents and images that a backup cannot hold are left out, and
+ * the documents' titles and number of images returned so the caller can say so.
  */
 export async function exportWorkspace() {
   const [rawDocuments, rawAssets] = await withStorage(
@@ -555,7 +558,7 @@ export async function exportWorkspace() {
     return owner?.assetIds.includes(asset.id) ?? false;
   });
   const exportedAssetIds = new Set(assets.map((asset) => asset.id));
-  const backup: WorkspaceBackup = {
+  const complete: WorkspaceBackup = {
     format: "markdown-lens-workspace",
     version: 1,
     exportedAt: new Date().toISOString(),
@@ -564,10 +567,14 @@ export async function exportWorkspace() {
       assetIds: document.assetIds.filter((assetId) => exportedAssetIds.has(assetId)),
     })),
     assets: await Promise.all(
-      assets.map(async ({ blob, ...asset }) => ({ ...asset, dataUrl: await blobToDataUrl(blob) })),
+      assets.map(async ({ blob, ...asset }) => {
+        // Restoring needs one spelling of the type, in both places.
+        const mimeType = normalizeMimeType(asset.mimeType);
+        return { ...asset, mimeType, dataUrl: await blobToDataUrl(blob.slice(0, blob.size, mimeType)) };
+      }),
     ),
   };
-  return { backup, omittedTitles };
+  return { ...fitBackupAssets(complete), omittedTitles };
 }
 
 export type WorkspaceImportResult = {
@@ -577,11 +584,14 @@ export type WorkspaceImportResult = {
   copied: number;
   /** Documents that are here already with the same text. */
   unchanged: number;
+  /** Images in the backup that cannot be restored, such as SVG from older versions. */
+  omittedImages: number;
 };
 
 /** Adds a backup's documents to the workspace. Nothing that is already here is replaced. */
 export async function importWorkspace(value: unknown): Promise<WorkspaceImportResult> {
-  const { backup } = validateWorkspaceBackup(value);
+  const { backup: fitted, omittedImages } = fitBackupAssets(value);
+  const { backup } = validateWorkspaceBackup(fitted);
   const assets = backup.assets.map(({ dataUrl, ...asset }) => ({
     ...asset,
     blob: dataUrlToBlob(dataUrl),
@@ -608,7 +618,7 @@ export async function importWorkspace(value: unknown): Promise<WorkspaceImportRe
     },
   );
   announceWorkspaceChange();
-  return result;
+  return { ...result, omittedImages };
 }
 
 function planImport(
@@ -620,7 +630,7 @@ function planImport(
   const storedById = new Map(stored.map((document) => [document.id, document]));
   const documents: DocumentRecord[] = [];
   const assets: DocumentAsset[] = [];
-  const result: WorkspaceImportResult = { restored: 0, copied: 0, unchanged: 0 };
+  const result = { restored: 0, copied: 0, unchanged: 0 };
 
   const add = (document: DocumentRecord, source: DocumentRecord) => {
     const ids = new Map<string, string>();
@@ -659,12 +669,13 @@ function planImport(
   return { documents, assets, result };
 }
 
-export function describeWorkspaceImport({ restored, copied, unchanged }: WorkspaceImportResult) {
+export function describeWorkspaceImport({ restored, copied, unchanged, omittedImages }: WorkspaceImportResult) {
   const count = (amount: number) => `${amount.toLocaleString()} document${amount === 1 ? "" : "s"}`;
   const parts = [
     restored ? `Restored ${count(restored)}.` : "",
     copied ? `Added ${count(copied)} as ${copied === 1 ? "a copy" : "copies"}, because the text here is different.` : "",
     unchanged ? `${count(unchanged)} ${unchanged === 1 ? "was" : "were"} already here.` : "",
+    omittedImages ? `Left out ${describeImages(omittedImages)} of a type or size that can’t be restored.` : "",
   ].filter(Boolean);
   return parts.join(" ") || "This backup has no documents.";
 }

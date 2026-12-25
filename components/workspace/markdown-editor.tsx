@@ -297,8 +297,18 @@ export const MarkdownEditor = memo(function MarkdownEditor({
   onPasteImagesRef.current = onPasteImages;
   const onPasteConvertedRef = useRef(onPasteConverted);
   onPasteConvertedRef.current = onPasteConverted;
+  /** Where images that are still being saved will go. */
+  const pasteTargets = useRef(new Set<{ from: number; to: number }>());
   const handleUpdate = useCallback(
     (update: ViewUpdate) => {
+      if (update.docChanged) {
+        for (const target of pasteTargets.current) {
+          const from = update.changes.mapPos(target.from, -1);
+          // Text typed over the pasted-on selection stays, so the image goes in front of it.
+          target.to = update.changes.touchesRange(target.from, target.to) ? from : update.changes.mapPos(target.to, -1);
+          target.from = from;
+        }
+      }
       // onCursorChange must not re-render the workspace (see CursorStatus); it runs on every move.
       if (!update.selectionSet && !update.docChanged) return;
       const head = update.state.selection.main.head;
@@ -327,16 +337,20 @@ export const MarkdownEditor = memo(function MarkdownEditor({
           const files = clipboardImageFiles(event.clipboardData);
           if (!files.length) return false;
           event.preventDefault();
-          const insertAt = view.state.selection.main;
+          const { from, to } = view.state.selection.main;
+          const insertAt = { from, to };
+          pasteTargets.current.add(insertAt);
           const pastedInto = shownSession.current;
-          void onPasteImagesRef.current(files).then((snippets) => {
+          void onPasteImagesRef.current(files).finally(() => pasteTargets.current.delete(insertAt)).then((snippets) => {
             // Another document is open by now: its text must not get this one's image.
             if (!snippets.length || shownSession.current !== pastedInto) return;
             const needsBreak = insertAt.from > 0 && view.state.sliceDoc(insertAt.from - 1, insertAt.from) !== "\n";
             const text = `${needsBreak ? "\n" : ""}${snippets.join("\n")}\n`;
+            const selected = view.state.selection.main;
+            const caretStayed = selected.from === insertAt.from && selected.to === insertAt.to;
             view.dispatch({
               changes: { from: insertAt.from, to: insertAt.to, insert: text },
-              selection: { anchor: insertAt.from + text.length },
+              selection: caretStayed ? { anchor: insertAt.from + text.length } : undefined,
             });
           });
           return true;
