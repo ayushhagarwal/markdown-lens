@@ -8,6 +8,10 @@ updates:
     labels:
       - dependencies
       - security
+    # One PR, CI run and preview for routine bumps. Major versions still get their own PR.
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
 
   - package-ecosystem: github-actions
     directory: /
