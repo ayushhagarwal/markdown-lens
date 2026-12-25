@@ -5,7 +5,8 @@ const MAX_MARKDOWN_CODE_BLOCK_CHARACTERS = 200_000;
 const MAX_MARKDOWN_MATH_DELIMITERS = 5_000;
 const MAX_MARKDOWN_NESTING = 32;
 const MAX_MARKDOWN_LINE_CHARACTERS = 100_000;
-export const MAX_MERMAID_DIAGRAMS = 8;
+/** Diagrams rendered without a click when "Always render" is on; later ones wait for one. */
+export const MAX_AUTO_MERMAID_DIAGRAMS = 8;
 export const MAX_MERMAID_SOURCE_CHARACTERS = 12_000;
 export const MAX_MERMAID_GRAPH_STATEMENTS = 500;
 export const MAX_MERMAID_SVG_CHARACTERS = 500_000;
@@ -17,6 +18,8 @@ export type MarkdownBudget = {
   headings: number;
   lines: number;
   mermaidDiagrams: number;
+  /** Line of the last diagram that may render without a click. */
+  lastAutoMermaidLine: number;
 };
 
 export function analyzeMarkdownBudget(markdown: string): MarkdownBudget {
@@ -25,13 +28,14 @@ export function analyzeMarkdownBudget(markdown: string): MarkdownBudget {
     headings: 0,
     lines: 0,
     mermaidDiagrams: 0,
+    lastAutoMermaidLine: 0,
   };
   if (markdown.length > MAX_INTERACTIVE_MARKDOWN_CHARACTERS) {
     return reject(budget, "The document is too large for the interactive Markdown preview.");
   }
 
   let offset = 0;
-  let fence: { marker: string; characters: number; mermaid: boolean } | null = null;
+  let fence: { marker: string; characters: number } | null = null;
   let mathDelimiters = 0;
   while (offset <= markdown.length) {
     const newline = markdown.indexOf("\n", offset);
@@ -52,30 +56,19 @@ export function analyzeMarkdownBudget(markdown: string): MarkdownBudget {
         fence = null;
       } else {
         fence.characters += line.length + 1;
-        if (
-          fence.characters >
-          (fence.mermaid
-            ? MAX_MERMAID_SOURCE_CHARACTERS
-            : MAX_MARKDOWN_CODE_BLOCK_CHARACTERS)
-        ) {
-          return reject(
-            budget,
-            fence.mermaid
-              ? "A Mermaid diagram exceeds the source limit."
-              : "A code block exceeds the preview limit.",
-          );
+        if (fence.characters > MAX_MARKDOWN_CODE_BLOCK_CHARACTERS) {
+          return reject(budget, "A code block exceeds the preview limit.");
         }
       }
     } else if (fenceMatch) {
       const language = fenceMatch[2].trim().split(/\s+/, 1)[0]?.toLowerCase();
-      const mermaid = language === "mermaid";
-      if (mermaid) {
+      if (language === "mermaid") {
+        // Each diagram has its own limits and is rendered on its own, so many of them never
+        // take the rest of the document with them.
         budget.mermaidDiagrams += 1;
-        if (budget.mermaidDiagrams > MAX_MERMAID_DIAGRAMS) {
-          return reject(budget, "The document contains too many Mermaid diagrams.");
-        }
+        if (budget.mermaidDiagrams <= MAX_AUTO_MERMAID_DIAGRAMS) budget.lastAutoMermaidLine = budget.lines;
       }
-      fence = { marker: fenceMatch[1], characters: 0, mermaid };
+      fence = { marker: fenceMatch[1], characters: 0 };
     } else {
       if (/^#{1,6}\s/.test(trimmed)) {
         budget.headings += 1;

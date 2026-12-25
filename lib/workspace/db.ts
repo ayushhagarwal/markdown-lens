@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { WELCOME_DOCUMENT_MARKDOWN, WELCOME_DOCUMENT_TITLE } from "@/lib/welcome-document";
 import { nextDocumentVersions } from "@/lib/document-versions";
+import { draftFingerprint, readDraftJournal, removeJournalEntry } from "@/lib/workspace/draft-journal";
 import {
   createId,
   createDocumentRecord,
@@ -127,6 +128,7 @@ export function initializeWorkspace() {
 
 async function initializeWorkspaceOnce() {
   await restoreQuarantinedDocuments();
+  await recoverJournaledDrafts();
   const records = await listDocuments({ includeDeleted: true });
   const migrationComplete = readLocalStorage(MIGRATION_KEY) === "1";
   const legacyDraft = migrationComplete ? null : readLocalStorage(LEGACY_DRAFT_KEY);
@@ -152,6 +154,40 @@ async function initializeWorkspaceOnce() {
 
   writeLocalStorage(MIGRATION_KEY, "1");
   return storageStatus;
+}
+
+/**
+ * Puts back text that an earlier page could not save before it closed. If the document was
+ * changed elsewhere since, the text becomes a separate document, so nothing is replaced.
+ */
+async function recoverJournaledDrafts() {
+  const entries = readDraftJournal();
+  // Session-only storage would lose the text again; leave the notes for a start that can keep it.
+  if (!entries.length || !(await database())) return;
+  for (const { key, draft } of entries) {
+    try {
+      const stored = await getDocument(draft.documentId);
+      if (!stored) {
+        const document = createDocumentRecord({ title: draft.title, markdown: draft.markdown });
+        await addDocument({ ...document, id: draft.documentId });
+      } else if (stored.markdown !== draft.markdown) {
+        const ownBase =
+          stored.updatedAt === draft.baseUpdatedAt || draftFingerprint(stored.markdown) === draft.savingFingerprint;
+        if (ownBase) {
+          await saveDocument(
+            { ...stored, title: draft.title, markdown: draft.markdown },
+            { expectedUpdatedAt: stored.updatedAt },
+          );
+          await recordDocumentVersion(stored.id, stored.markdown, stored.updatedAt);
+        } else {
+          await copyDocument(stored, { title: `${draft.title} (recovered draft)`, markdown: draft.markdown });
+        }
+      }
+      if (storageStatus.mode === "persistent") removeJournalEntry(key);
+    } catch {
+      // The note stays; the next start tries again.
+    }
+  }
 }
 
 export async function listDocuments({ includeDeleted = false } = {}) {
@@ -343,16 +379,16 @@ export async function copyDocument(
 
 export async function moveDocumentToTrash(id: string) {
   const document = await getDocument(id);
-  if (!document) return;
-  await saveDocument({ ...document, deletedAt: Date.now() });
+  if (!document) return undefined;
+  return saveDocument({ ...document, deletedAt: Date.now() });
 }
 
 export async function restoreDocument(id: string) {
   const document = await getDocument(id);
-  if (!document) return;
+  if (!document) return undefined;
   const restored = { ...document };
   delete restored.deletedAt;
-  await saveDocument(restored);
+  return saveDocument(restored);
 }
 
 export async function permanentlyDeleteDocument(id: string) {

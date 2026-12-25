@@ -20,14 +20,15 @@ import {
 } from "@/lib/export/print-pdf";
 import { copyRichText } from "@/lib/export/rich-text";
 import { readLocalPreference, writeLocalPreference } from "@/lib/local-preference";
+import { analyzeMarkdownBudget } from "@/lib/markdown-limits";
 import { buildStandaloneHtmlDocument } from "@/lib/standalone-html";
 import { workspaceBackupWarning } from "@/lib/workspace/backup-validation";
 import { exportWorkspace, getDocumentAssets, listDocuments } from "@/lib/workspace/db";
 import type { DocumentRecord } from "@/lib/workspace/types";
 
 const PDF_SETTINGS_KEY = "markdown-lens:pdf-settings";
-/** Long enough to read which documents a backup left out. */
-const BACKUP_WARNING_DURATION = 20_000;
+/** Long enough to read which documents a backup left out, or why an export was refused. */
+const LONG_WARNING_DURATION = 20_000;
 
 type UseExportsOptions = {
   markdown: string;
@@ -60,8 +61,20 @@ export function useExports({ markdown, activeDocument, persistActiveDraft, visib
     if (markdown.trim()) onExported();
   }
 
+  /** The preview to export, or null with a notice when it shows only part of the document. */
+  function exportablePreview() {
+    const budget = analyzeMarkdownBudget(markdown);
+    if (budget.allowed) return visiblePreview();
+    notify({
+      message: `Nothing was exported, because the preview is paused and part of the text would be missing. ${budget.reason} Download it as Markdown or Word instead.`,
+      tone: "error",
+      duration: LONG_WARNING_DURATION,
+    });
+    return null;
+  }
+
   async function exportHtml() {
-    const preview = visiblePreview();
+    const preview = exportablePreview();
     if (!preview) return;
     const html = buildStandaloneHtmlDocument({
       title: activeDocument?.title ?? getDocumentTitle(markdown),
@@ -92,7 +105,7 @@ export function useExports({ markdown, activeDocument, persistActiveDraft, visib
 
   async function printDocument(settings: PdfSettings) {
     writeLocalPreference(PDF_SETTINGS_KEY, JSON.stringify(settings));
-    const preview = visiblePreview();
+    const preview = exportablePreview();
     if (!preview) return;
     const title = activeDocument?.title ?? getDocumentTitle(markdown);
     try {
@@ -110,7 +123,7 @@ export function useExports({ markdown, activeDocument, persistActiveDraft, visib
   }
 
   function copyAsRichText() {
-    const preview = visiblePreview();
+    const preview = exportablePreview();
     if (!preview) return;
     copyRichText(preview, markdown).then(() => {
       notify({ message: "Copied as rich text. Paste into Docs, Gmail, Notion or Word.", tone: "success" });
@@ -129,7 +142,7 @@ export function useExports({ markdown, activeDocument, persistActiveDraft, visib
       `markdown-lens-workspace-${new Date().toISOString().slice(0, 10)}.markdownlens.json`,
     );
     const warning = workspaceBackupWarning({ backup, omittedTitles, fileBytes: file.size });
-    if (warning) notify({ message: warning, tone: "error", duration: BACKUP_WARNING_DURATION });
+    if (warning) notify({ message: warning, tone: "error", duration: LONG_WARNING_DURATION });
   }
 
   /** Every document as a .md file in one ZIP, each with its images in assets/<document>/. */

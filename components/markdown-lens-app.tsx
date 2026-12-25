@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   useCallback,
@@ -87,21 +86,12 @@ import { recordConversionAndShouldAsk, recordExportAndShouldAsk, resolveStarProm
 import { siteConfig } from "@/lib/site";
 import {
   addDocument,
-  copyDocument,
-  DocumentConflictError,
   duplicateDocument,
   getDocumentAssets,
   importWorkspace,
   initializeWorkspace,
   listDocumentVersions,
   listDocuments,
-  moveDocumentToTrash,
-  permanentlyDeleteDocument,
-  putAssets,
-  recordDocumentVersion,
-  restoreDocument,
-  saveDocument,
-  subscribeToWorkspaceChanges,
   subscribeToWorkspaceStorage,
   type WorkspaceStorageStatus,
 } from "@/lib/workspace/db";
@@ -118,14 +108,15 @@ import {
   downloadBlob,
   getDocumentHeadings,
   getDocumentStats,
-  getDocumentTitle,
   toFileName,
 } from "@/lib/editor-utils";
 import { converterCapabilities } from "@/lib/converters/registry";
 import type { ConversionResult } from "@/lib/converters/types";
 import { assessShareLink } from "@/lib/share-state";
+import { lazyComponent } from "@/components/workspace/lazy-component";
 import { ServiceWorkerRegister } from "@/components/workspace/service-worker-register";
 import { FolderPanel } from "@/components/workspace/folder-panel";
+import { useDocumentDrafts } from "@/components/workspace/use-document-drafts";
 import { useLocalFiles } from "@/components/workspace/use-local-files";
 import { slashMenuExtension } from "@/components/workspace/editor-slash-menu";
 import { fixAllMarkdownIssues, formatMarkdownDocument, markdownLintExtension } from "@/components/workspace/editor-lint";
@@ -149,32 +140,32 @@ import type { PdfSettings } from "@/lib/export/print-pdf";
 import { pickVisiblePreview } from "@/lib/export/visible-preview";
 import { isSafeImageAssetMimeType } from "@/lib/asset-mime";
 
-const MarkdownEditor = dynamic(
+const MarkdownEditor = lazyComponent(
   () => import("@/components/workspace/markdown-editor").then((module) => module.MarkdownEditor),
-  { ssr: false, loading: () => <PanelLoading label="Loading editor" /> },
+  { loading: <PanelLoading label="Loading editor" />, failed: <PanelLoadFailed label="editor" /> },
 );
-const TableEditorDialog = dynamic(
+const TableEditorDialog = lazyComponent(
   () => import("@/components/workspace/table-editor-dialog").then((module) => module.TableEditorDialog),
-  { ssr: false },
 );
-const DiffDialog = dynamic(
+const DiffDialog = lazyComponent(
   () => import("@/components/workspace/diff-dialog").then((module) => module.DiffDialog),
-  { ssr: false },
 );
-const PdfExportDialog = dynamic(
+const PdfExportDialog = lazyComponent(
   () => import("@/components/workspace/pdf-export-dialog").then((module) => module.PdfExportDialog),
-  { ssr: false },
 );
-const AiExportDialog = dynamic(
+const AiExportDialog = lazyComponent(
   () => import("@/components/workspace/ai-export-dialog").then((module) => module.AiExportDialog),
-  { ssr: false },
 );
-const MarkdownPreview = dynamic(
+const MarkdownPreview = lazyComponent(
   () => import("@/components/workspace/markdown-preview").then((module) => module.MarkdownPreview),
-  { ssr: false, loading: () => <PanelLoading label="Loading preview" /> },
+  { loading: <PanelLoading label="Loading preview" />, failed: <PanelLoadFailed label="preview" /> },
 );
 
-type SaveState = "saved" | "saving" | "error";
+/** Downloads the dialogs ahead of time, so they open offline and after an update. */
+async function preloadDialogs() {
+  await Promise.allSettled([TableEditorDialog, DiffDialog, PdfExportDialog, AiExportDialog].map((dialog) => dialog.preload()));
+}
+
 type MobilePane = "documents" | "editor" | "preview" | "outline";
 
 const MOBILE_PANES: { id: MobilePane; label: string; icon: typeof FileText }[] = [
@@ -268,11 +259,7 @@ function commandModPrefix(apple = isApplePlatform()) {
 
 export function MarkdownLensApp() {
   const [theme, setTheme] = useState<Theme>("dark");
-  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [markdown, setMarkdown] = useState("");
   const [ready, setReady] = useState(false);
-  const [saveState, setSaveState] = useState<SaveState>("saved");
   const [documentSearch, setDocumentSearch] = useState("");
   const [renameTarget, setRenameTarget] = useState<DocumentRecord | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -283,7 +270,6 @@ export function MarkdownLensApp() {
   const [focusMode, setFocusMode] = useState(false);
   const [editorFontSize, setEditorFontSize] = useState<(typeof EDITOR_FONT_SIZES)[number]>(13.5);
   const [lineWrap, setLineWrap] = useState(true);
-  const [versions, setVersions] = useState<readonly DocumentVersion[]>([]);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [tableEditor, setTableEditor] = useState<TableEditorState | null>(null);
   const [diffState, setDiffState] = useState<DiffState | null>(null);
@@ -354,17 +340,33 @@ export function MarkdownLensApp() {
       },
     });
   }, []);
-  const persistActiveDraftRef = useRef<(() => Promise<DocumentRecord | null | undefined>) | null>(null);
-  /** A copy just made to keep this tab's edits after a cross-tab conflict; the editor already shows its text. */
-  const conflictCopyIdRef = useRef<string | null>(null);
-  /** Latest editor text and active record, for handlers that outlive a render. */
-  const latestDraftRef = useRef<{ markdown: string; activeDocument: DocumentRecord | undefined }>({
-    markdown: "",
-    activeDocument: undefined,
-  });
   const importFilesRef = useRef<(files: File[]) => Promise<void>>(async () => undefined);
   const readyRef = useRef(false);
   const themeExplicit = useRef(false);
+  const {
+    documents,
+    setDocuments,
+    activeId,
+    activeDocument,
+    markdown,
+    editorSession,
+    saveState,
+    versions,
+    setVersions,
+    persistActiveDraft,
+    openInEditor,
+    openNewDocument,
+    createDocument,
+    updateMarkdown,
+    refreshDocuments,
+    renameDocumentTo,
+    trashDocument,
+    untrashDocument,
+    deleteDocument,
+    addAssets,
+    replaceKeepingDraft,
+    isTyping,
+  } = useDocumentDrafts({ ready, readyRef, notify: setNotice });
   const { active: fileDragActive, reset: resetFileDrag, dragProps } = useFileDrag();
   const deferredMarkdown = useDeferredValue(markdown);
   const [modPrefix, setModPrefix] = useState("Ctrl+");
@@ -400,6 +402,7 @@ export function MarkdownLensApp() {
     starTimers.current.add(timer);
   }, []);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- known only in the browser
     setModPrefix(commandModPrefix());
     setInstalledApp(window.matchMedia("(display-mode: standalone)").matches);
   }, []);
@@ -436,10 +439,6 @@ export function MarkdownLensApp() {
     return () => document.removeEventListener("pointerdown", dismissOutside, true);
   }, [exportOpen]);
 
-  const activeDocument = useMemo(
-    () => documents.find((document) => document.id === activeId),
-    [activeId, documents],
-  );
   const activeDocumentId = activeDocument?.id;
   const activeAssetIds = activeDocument?.assetIds;
   const headings = useMemo(() => getDocumentHeadings(deferredMarkdown), [deferredMarkdown]);
@@ -451,63 +450,6 @@ export function MarkdownLensApp() {
       return !query || document.title.toLowerCase().includes(query) || document.markdown.toLowerCase().includes(query);
     });
   }, [documentSearch, documents, showTrash]);
-
-  const persistActiveDraft = useCallback(async () => {
-    if (!ready || !activeDocument || activeDocument.markdown === markdown) return activeDocument;
-    setSaveState("saving");
-    try {
-      const inferredTitle = activeDocument.title === "Untitled document" ? getDocumentTitle(markdown) : activeDocument.title;
-      const previousMarkdown = activeDocument.markdown;
-      const saved = await saveDocument(
-        { ...activeDocument, title: inferredTitle, markdown },
-        { expectedUpdatedAt: activeDocument.updatedAt },
-      );
-      setDocuments((current) => current.map((document) => (document.id === saved.id ? saved : document)));
-      if (previousMarkdown !== markdown) {
-        setVersions(await recordDocumentVersion(saved.id, previousMarkdown, saved.updatedAt));
-      }
-      setSaveState("saved");
-      return saved;
-    } catch (error) {
-      if (error instanceof DocumentConflictError) {
-        // Another tab saved this document first. Keep both: theirs stays, ours becomes a copy.
-        try {
-          const copy = await copyDocument(activeDocument, {
-            title: `${activeDocument.title} (edited in another tab)`,
-            markdown,
-          });
-          conflictCopyIdRef.current = copy.id;
-          setDocuments((current) => [
-            copy,
-            ...current.map((document) => (document.id === error.current.id ? error.current : document)),
-          ]);
-          setActiveId(copy.id);
-          setSaveState("saved");
-          setNotice({
-            message: `“${activeDocument.title}” was also changed in another tab. Your edits here are kept in “${copy.title}”.`,
-            tone: "info",
-          });
-          return copy;
-        } catch {
-          // Fall through to the generic save error.
-        }
-      }
-      setSaveState("error");
-      setNotice({ message: "This draft could not be saved. Export a workspace backup before leaving the page.", tone: "error" });
-      return null;
-    }
-  }, [activeDocument, markdown, ready]);
-
-  const updateMarkdown = useCallback((nextMarkdown: string) => {
-    latestDraftRef.current = { ...latestDraftRef.current, markdown: nextMarkdown };
-    setMarkdown(nextMarkdown);
-    if (!activeDocument || activeDocument.title !== "Untitled document") return;
-    const inferredTitle = getDocumentTitle(nextMarkdown);
-    if (inferredTitle === activeDocument.title) return;
-    setDocuments((current) => current.map((document) => (
-      document.id === activeDocument.id ? { ...document, title: inferredTitle } : document
-    )));
-  }, [activeDocument]);
 
   const {
     downloadMarkdown,
@@ -544,9 +486,7 @@ export function MarkdownLensApp() {
     persistActiveDraft,
     downloadMarkdown,
     openDocument(document) {
-      setDocuments((current) => [document, ...current]);
-      setActiveId(document.id);
-      setMarkdown(document.markdown);
+      openNewDocument(document);
       setMobilePane("editor");
     },
     closeExportMenu: () => setExportOpen(false),
@@ -555,58 +495,12 @@ export function MarkdownLensApp() {
   });
 
   useEffect(() => {
-    persistActiveDraftRef.current = persistActiveDraft;
-  }, [persistActiveDraft]);
-
-  useEffect(() => {
-    latestDraftRef.current = { markdown, activeDocument };
-  }, [activeDocument, markdown]);
-
-  // Another tab saved, trashed, added or deleted documents: reload them. The open
-  // document follows the other tab only while it has no unsaved edits here; with
-  // unsaved edits the old record stays as the save base, so the next autosave
-  // reports a conflict instead of overwriting the other tab's text.
-  useEffect(() => {
-    if (!ready) return;
-    let cancelled = false;
-    let queue: Promise<void> = Promise.resolve();
-    const reload = async () => {
-      const records = await listDocuments({ includeDeleted: true });
-      if (cancelled) return;
-      const { markdown: draft, activeDocument: local } = latestDraftRef.current;
-      const dirty = local !== undefined && local.markdown !== draft;
-      const stored = local ? records.find((record) => record.id === local.id) : undefined;
-      if (local && dirty) {
-        setDocuments(stored ? records.map((record) => (record.id === local.id ? local : record)) : [local, ...records]);
-        return;
-      }
-      setDocuments(records);
-      if (!local) return;
-      if (stored && stored.deletedAt === undefined) {
-        if (stored.markdown !== draft) setMarkdown(stored.markdown);
-        return;
-      }
-      if (!stored) {
-        const next = records.find((record) => record.deletedAt === undefined);
-        setActiveId(next?.id ?? null);
-        setMarkdown(next?.markdown ?? "");
-      }
-    };
-    const unsubscribe = subscribeToWorkspaceChanges(() => {
-      queue = queue.then(reload, reload);
-    });
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [ready]);
-
-  useEffect(() => {
     const unsubscribe = subscribeToWorkspaceStorage((status) => {
       setWorkspaceStorage(status);
       if (status.mode === "memory") setStorageWarningDismissed(false);
     });
     const storedRatio = Number(readLocalPreference(SPLIT_KEY));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- saved preferences, known only in the browser
     if (storedRatio >= 30 && storedRatio <= 70) setSplitRatio(storedRatio);
     setFocusMode(readLocalPreference(FOCUS_KEY) === "1");
     const storedFontSize = Number(readLocalPreference(FONT_SIZE_KEY));
@@ -642,8 +536,7 @@ export function MarkdownLensApp() {
       const first =
         openedRecords.find((record) => record.id === requestedId && record.deletedAt === undefined) ??
         openedRecords.find((record) => record.deletedAt === undefined);
-      setActiveId(first?.id ?? null);
-      setMarkdown(first?.markdown ?? "");
+      openInEditor(first ?? null);
       readyRef.current = true;
       const files = consumePendingImports();
       setReady(true);
@@ -654,9 +547,10 @@ export function MarkdownLensApp() {
       cancelled = true;
       unsubscribe();
     };
-  }, [receiveShareFragment]);
+  }, [openInEditor, receiveShareFragment, setDocuments]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- known only in the browser
     setOnline(navigator.onLine);
     const handleOnline = () => setOnline(true);
     const handleOffline = () => setOnline(false);
@@ -674,21 +568,15 @@ export function MarkdownLensApp() {
     };
   }, []);
 
+  // Another document is on screen: both panes start at its top.
   useEffect(() => {
-    if (!activeDocument) return;
-    if (conflictCopyIdRef.current === activeDocument.id) {
-      // The copy holds a snapshot; keystrokes typed while it was saved are newer and autosave next.
-      conflictCopyIdRef.current = null;
-      return;
-    }
     cursorStore.set({ line: 1, column: 1 });
-    setMarkdown(activeDocument.markdown);
-    // Selection owns the editor source; autosave updates must not reset it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeDocumentId]);
+    previewScrollRef.current?.scrollTo(0, 0);
+  }, [cursorStore, editorSession]);
 
   useEffect(() => {
     if (!activeDocumentId || !activeAssetIds) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the URLs were just revoked
       setAssetUrls({});
       return;
     }
@@ -722,35 +610,7 @@ export function MarkdownLensApp() {
     return () => {
       cancelled = true;
     };
-  }, [activeDocumentId]);
-
-  useEffect(() => {
-    if (!ready || !activeDocument) return;
-    if (activeDocument.markdown === markdown) {
-      // The edit was undone, or the document changed, before the pending save
-      // ran: its timer was cleared, so clear the status it set too.
-      setSaveState((state) => (state === "saving" ? "saved" : state));
-      return;
-    }
-    setSaveState("saving");
-    const timeout = window.setTimeout(() => void persistActiveDraft(), 400);
-    return () => window.clearTimeout(timeout);
-  }, [activeDocument, markdown, persistActiveDraft, ready]);
-
-  useEffect(() => {
-    if (!ready) return;
-    const flushDraft = () => void persistActiveDraftRef.current?.();
-    const flushWhenHidden = () => {
-      if (document.visibilityState === "hidden") flushDraft();
-    };
-    window.addEventListener("pagehide", flushDraft);
-    document.addEventListener("visibilitychange", flushWhenHidden);
-    return () => {
-      window.removeEventListener("pagehide", flushDraft);
-      document.removeEventListener("visibilitychange", flushWhenHidden);
-      flushDraft();
-    };
-  }, [ready]);
+  }, [activeDocumentId, setVersions]);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -786,7 +646,7 @@ export function MarkdownLensApp() {
         openFilePicker();
       } else if (key === "n") {
         event.preventDefault();
-        void createNewDocument();
+        createNewDocument();
       } else if (key === "s") {
         event.preventDefault();
         if (event.shiftKey && localFiles.supported) void localFiles.save({ forceSaveAs: true });
@@ -840,25 +700,20 @@ export function MarkdownLensApp() {
     };
   }, [deferredMarkdown, scrollSurfaceVersion]);
 
-  const refreshDocuments = useCallback(async () => {
-    setDocuments(await listDocuments({ includeDeleted: true }));
-  }, []);
-
   const showLocalDocument = useCallback(async (document: DocumentRecord, isNew: boolean) => {
     if (isNew) {
       await addDocument(document);
-      setDocuments((current) => [document, ...current]);
+      openNewDocument(document);
     } else if (document.deletedAt !== undefined) {
-      await restoreDocument(document.id);
-      await refreshDocuments();
+      await untrashDocument(document.id);
+      openInEditor(document);
     } else {
       setDocuments((current) => current.map((item) => (item.id === document.id ? document : item)));
+      openInEditor(document);
     }
     setShowTrash(false);
-    setActiveId(document.id);
-    setMarkdown(document.markdown);
     setMobilePane("editor");
-  }, [refreshDocuments]);
+  }, [openInEditor, openNewDocument, setDocuments, untrashDocument]);
 
   const localFiles = useLocalFiles({
     ready,
@@ -867,29 +722,22 @@ export function MarkdownLensApp() {
     markdown,
     persistActiveDraft,
     showDocument: showLocalDocument,
-    replaceActiveMarkdown: setMarkdown,
+    replaceKeepingDraft,
     notify: setNotice,
   });
 
-  const createNewDocument = useCallback(async () => {
+  const createNewDocument = useCallback(() => {
     if (!readyRef.current) return;
-    if (!(await persistActiveDraft()) && activeDocument) return;
-    const document = createDocumentRecord();
-    await addDocument(document);
-    setDocuments((current) => [document, ...current]);
-    setActiveId(document.id);
-    setMarkdown("");
+    createDocument();
     setMobilePane("editor");
     window.setTimeout(() => editorActions.current?.focus(), 0);
-  }, [activeDocument, persistActiveDraft]);
+  }, [createDocument]);
 
-  const selectDocument = useCallback(async (document: DocumentRecord) => {
+  const selectDocument = useCallback((document: DocumentRecord) => {
     if (document.id === activeId) return;
-    if (!(await persistActiveDraft()) && activeDocument) return;
-    setActiveId(document.id);
-    setMarkdown(document.markdown);
+    openInEditor(document);
     setMobilePane("editor");
-  }, [activeDocument, activeId, persistActiveDraft]);
+  }, [activeId, openInEditor]);
 
   const renameDocument = useCallback((document: DocumentRecord) => {
     setRenameTarget(document);
@@ -903,33 +751,17 @@ export function MarkdownLensApp() {
       setRenameTarget(null);
       return;
     }
-    const current = document.id === activeId ? await persistActiveDraft() : document;
-    if (!current) return;
-    const saved = await saveDocument({ ...current, title });
-    setDocuments((current) => current.map((item) => (item.id === document.id ? saved : item)));
-    setRenameTarget(null);
-  }, [activeId, persistActiveDraft, renameTarget, renameValue]);
+    if (await renameDocumentTo(document, title)) setRenameTarget(null);
+  }, [renameDocumentTo, renameTarget, renameValue]);
 
-  const removeDocument = useCallback(
-    async (document: DocumentRecord) => {
-      if (document.id === activeId && !(await persistActiveDraft())) return;
-      await moveDocumentToTrash(document.id);
-      if (activeId === document.id) {
-        const next = documents.find((item) => item.id !== document.id && item.deletedAt === undefined);
-        setActiveId(next?.id ?? null);
-        setMarkdown(next?.markdown ?? "");
-      }
-      await refreshDocuments();
-      setNotice({ message: `“${document.title}” moved to Trash.`, tone: "info" });
-    },
-    [activeId, documents, persistActiveDraft, refreshDocuments],
-  );
+  const removeDocument = useCallback(async (document: DocumentRecord) => {
+    if (await trashDocument(document.id)) setNotice({ message: `“${document.title}” moved to Trash.`, tone: "info" });
+  }, [trashDocument]);
 
   const restoreFromTrash = useCallback(async (document: DocumentRecord) => {
-    await restoreDocument(document.id);
-    await refreshDocuments();
+    await untrashDocument(document.id);
     setNotice({ message: `“${document.title}” restored.`, tone: "success" });
-  }, [refreshDocuments]);
+  }, [untrashDocument]);
 
   const deleteForever = useCallback((document: DocumentRecord) => {
     setDeleteTarget(document);
@@ -937,29 +769,35 @@ export function MarkdownLensApp() {
 
   const confirmDeleteForever = useCallback(async () => {
     if (!deleteTarget) return;
-    await permanentlyDeleteDocument(deleteTarget.id);
+    await deleteDocument(deleteTarget.id);
     await localFiles.forgetDocument(deleteTarget.id);
-    await refreshDocuments();
     setDeleteTarget(null);
-  }, [deleteTarget, localFiles, refreshDocuments]);
+  }, [deleteDocument, deleteTarget, localFiles]);
 
   const duplicate = useCallback(async (document: DocumentRecord) => {
     const current = document.id === activeId ? await persistActiveDraft() : document;
     if (!current) return;
-    const copy = await duplicateDocument(current);
-    setDocuments((current) => [copy, ...current]);
-    setActiveId(copy.id);
-  }, [activeId, persistActiveDraft]);
+    openNewDocument(await duplicateDocument(current));
+  }, [activeId, openNewDocument, persistActiveDraft]);
 
+  /** The last import finished while someone was typing, so its notice must stay on screen. */
+  const importWaitingRef = useRef(false);
   const openImportedDocument = useCallback((document: DocumentRecord) => {
-    setActiveId(document.id);
-    setMarkdown(document.markdown);
-    setMobilePane("preview");
-  }, []);
+    const open = () => {
+      openInEditor(document);
+      setMobilePane("preview");
+    };
+    importWaitingRef.current = isTyping();
+    if (!importWaitingRef.current) {
+      open();
+      return;
+    }
+    setNotice({ message: `“${document.title}” is ready in Documents.`, tone: "success", actionLabel: "Open", onAction: open });
+  }, [isTyping, openInEditor]);
 
   const noteConversion = useCallback(({ warned }: { warned: boolean }) => {
     const storage = starStorage();
-    if (storage && recordConversionAndShouldAsk(storage, { eligible: !warned && noticeToneRef.current !== "error" })) {
+    if (storage && recordConversionAndShouldAsk(storage, { eligible: !warned && !importWaitingRef.current && noticeToneRef.current !== "error" })) {
       setNotice(starNotice(STAR_CONVERSION_MESSAGE));
     }
   }, []);
@@ -987,21 +825,11 @@ export function MarkdownLensApp() {
     const usedNames = new Set(Object.keys(assetUrls).map((name) => name.toLowerCase()));
     const assets = files.map((file) => ({
       id: createId(),
-      documentId: activeDocument.id,
       name: safeAssetFileName(file.name || "pasted-image.png", usedNames),
       mimeType: file.type || "image/png",
       blob: file,
     }));
-    const inferredTitle = activeDocument.title === "Untitled document" ? getDocumentTitle(markdown) : activeDocument.title;
-    const saved = await saveDocument({
-      ...activeDocument,
-      title: inferredTitle,
-      markdown,
-      assetIds: [...activeDocument.assetIds, ...assets.map((asset) => asset.id)],
-    });
-    await putAssets(assets);
-    setDocuments((current) => current.map((document) => (document.id === saved.id ? saved : document)));
-    setSaveState("saved");
+    if (!(await addAssets(assets))) return [];
     return assets.map((asset) => `![Pasted image](assets/${asset.name})`);
   }
   pasteImagesRef.current = pasteImages;
@@ -1053,10 +881,19 @@ export function MarkdownLensApp() {
 
   async function restoreVersion(version: DocumentVersion) {
     if (!activeDocument) return;
-    setVersions(await recordDocumentVersion(activeDocument.id, markdown, Date.now(), { force: true }));
-    setMarkdown(version.markdown);
+    if (!(await replaceKeepingDraft(activeDocument.id, version.markdown))) return;
     setVersionsOpen(false);
     setNotice({ message: "Restored a local version. The current draft was kept in the version list.", tone: "success" });
+  }
+
+  function reportLoadError(close: () => void) {
+    close();
+    setNotice({
+      message: "That window could not be downloaded. Check your connection, or reload to get the latest version. Your documents are kept.",
+      tone: "error",
+      actionLabel: "Reload",
+      onAction: () => window.location.reload(),
+    });
   }
 
   function visiblePreview() {
@@ -1294,7 +1131,7 @@ export function MarkdownLensApp() {
    */
   function runEditorTool(tool: EditorToolId) {
     switch (tool) {
-      case "new": void createNewDocument(); break;
+      case "new": createNewDocument(); break;
       case "table": openTableEditor(); break;
       case "find": editorActions.current?.openSearch(); break;
       case "outline": leaveFocus(); setOutlineOpen(true); break;
@@ -1360,7 +1197,7 @@ export function MarkdownLensApp() {
   const commands: Array<{ label: string; hint?: string; keywords?: string; action: () => void }> = [
       { label: "Show all tools", keywords: "help features", action: () => setToolsOpen(true) },
       // Browsers keep Ctrl/⌘ N for a new window; only the installed app receives it.
-      { label: "New document", hint: installedApp ? `${modPrefix}N` : undefined, keywords: "create blank write", action: () => void createNewDocument() },
+      { label: "New document", hint: installedApp ? `${modPrefix}N` : undefined, keywords: "create blank write", action: () => createNewDocument() },
       { label: "Open or convert", hint: `${modPrefix}O`, keywords: "import upload file pdf word docx powerpoint pptx excel xlsx html epub jupyter ipynb notebook csv json xml image ocr zip", action: () => openFilePicker() },
       { label: "Try a sample PDF", keywords: "demo example", action: () => void importFiles([createSamplePdfFile()]) },
       { label: "Find and replace", hint: `${modPrefix}F`, keywords: "search regex", action: () => editorActions.current?.openSearch() },
@@ -1445,7 +1282,7 @@ export function MarkdownLensApp() {
       }}
     >
       <DropToConvertOverlay active={fileDragActive} />
-      <ServiceWorkerRegister onUpdate={(applyUpdate) => setApplyServiceWorkerUpdate(() => applyUpdate)} />
+      <ServiceWorkerRegister preload={preloadDialogs} onUpdate={(applyUpdate) => setApplyServiceWorkerUpdate(() => applyUpdate)} />
       <section aria-label="File import controls" className="sr-only">
       <input
         ref={fileInputRef}
@@ -1486,8 +1323,8 @@ export function MarkdownLensApp() {
           </Link>
           <span aria-hidden="true" className="mr-1 hidden h-5 w-px bg-border sm:block" />
           <TopButton icon={PanelLeft} label="Documents" onClick={() => { if (focusMode) { leaveFocus(); setDocumentsOpen(true); return; } setDocumentsOpen((open) => !open); }} active={documentsOpen && !focusMode} expanded={documentsOpen && !focusMode} controls={ready ? "workspace-pane-documents" : undefined} className="hidden md:flex" />
-          <IconButton icon={FilePlus2} label="New document" onClick={() => void createNewDocument()} disabled={!ready} className="sm:hidden" />
-          <TopButton icon={FilePlus2} label="New document" onClick={() => void createNewDocument()} disabled={!ready} className="hidden sm:flex" />
+          <IconButton icon={FilePlus2} label="New document" onClick={() => createNewDocument()} disabled={!ready} className="sm:hidden" />
+          <TopButton icon={FilePlus2} label="New document" onClick={() => createNewDocument()} disabled={!ready} className="hidden sm:flex" />
           <TopButton icon={FileUp} label="Open or convert" onClick={() => openFilePicker()} disabled={!ready} emphasis className="ml-1 max-[380px]:gap-0 max-[380px]:px-2" compactAtNarrow />
           <TopButton icon={LayoutGrid} label="Tools" onClick={() => setToolsOpen(true)} disabled={!ready} className="ml-0.5 hidden sm:flex" />
           <button
@@ -1629,7 +1466,7 @@ export function MarkdownLensApp() {
                   query={documentSearch}
                   active={activeId === document.id}
                   trashed={showTrash}
-                  onSelect={() => void selectDocument(document)}
+                  onSelect={() => selectDocument(document)}
                   onRename={() => void renameDocument(document)}
                   onDuplicate={() => void duplicate(document)}
                   onDelete={() => void removeDocument(document)}
@@ -1641,7 +1478,7 @@ export function MarkdownLensApp() {
               <DocumentListEmpty
                 showTrash={showTrash}
                 query={documentSearch}
-                onCreate={() => void createNewDocument()}
+                onCreate={() => createNewDocument()}
                 onOpen={() => openFilePicker()}
               />
             )}
@@ -1699,7 +1536,7 @@ export function MarkdownLensApp() {
             style={{ gridTemplateColumns: `${splitRatio}fr 7px ${100 - splitRatio}fr` }}
           >
             <WorkspacePanel label="Markdown" icon={FileText} detail="Local source">
-              <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onPasteConverted={handlePasteConverted} onReady={registerEditor} />
+              <MarkdownEditor value={markdown} session={editorSession} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onPasteConverted={handlePasteConverted} onReady={registerEditor} />
             </WorkspacePanel>
             <button
               type="button"
@@ -1754,7 +1591,7 @@ export function MarkdownLensApp() {
           >
             {mobilePane === "editor" ? (
               <WorkspacePanel label="Markdown" icon={FileText} detail="Local source">
-                <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onPasteConverted={handlePasteConverted} onReady={registerEditor} />
+                <MarkdownEditor value={markdown} session={editorSession} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onPasteConverted={handlePasteConverted} onReady={registerEditor} />
               </WorkspacePanel>
             ) : (
               <WorkspacePanel label="Preview" icon={Eye} detail="GitHub-style output">
@@ -2024,9 +1861,10 @@ export function MarkdownLensApp() {
             setDiffState(null);
           }}
           onClose={closeDiff}
+          onLoadError={() => reportLoadError(closeDiff)}
         />
       ) : null}
-      {tableEditor ? <TableEditorDialog mode={tableEditor.mode} initialTable={tableEditor.table} onApply={applyTable} onClose={closeTableEditor} /> : null}
+      {tableEditor ? <TableEditorDialog mode={tableEditor.mode} initialTable={tableEditor.table} onApply={applyTable} onClose={closeTableEditor} onLoadError={() => reportLoadError(closeTableEditor)} /> : null}
       {lintOpen ? (
         <DialogShell onClose={closeLint} labelledBy="lint-title" className="flex max-h-[85vh] max-w-lg flex-col p-6">
           <DialogHeader titleId="lint-title" title="Markdown issues" description="Checked in this browser as you type." closeLabel="Close Markdown issues" onClose={closeLint} />
@@ -2039,8 +1877,8 @@ export function MarkdownLensApp() {
           />
         </DialogShell>
       ) : null}
-      {aiExportOpen ? <AiExportDialog documents={aiExportSources} activeId={activeId} onCopy={copyForAi} onDownload={(parts) => void downloadForAi(parts)} onClose={closeAiExport} /> : null}
-      {pdfDialogOpen ? <PdfExportDialog defaultSettings={readPdfSettings()} onPrint={(settings) => void printPdf(settings)} onClose={closePdfDialog} /> : null}
+      {aiExportOpen ? <AiExportDialog documents={aiExportSources} activeId={activeId} onCopy={copyForAi} onDownload={(parts) => void downloadForAi(parts)} onClose={closeAiExport} onLoadError={() => reportLoadError(closeAiExport)} /> : null}
+      {pdfDialogOpen ? <PdfExportDialog defaultSettings={readPdfSettings()} onPrint={(settings) => void printPdf(settings)} onClose={closePdfDialog} onLoadError={() => reportLoadError(closePdfDialog)} /> : null}
       {shareLink ? <ShareLinkDialog preview={shareLink} onCopy={() => void copyShareLink()} onClose={() => setShareLink(null)} /> : null}
       {pendingSharedMarkdown !== null ? (
         <SharedDocumentDialog
@@ -2394,6 +2232,15 @@ function QuickExport({ label, onClick, ariaLabel }: { label: string; onClick: ()
 
 function PanelLoading({ label }: { label: string }) {
   return <div className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-accent" />{label}</div>;
+}
+
+function PanelLoadFailed({ label }: { label: string }) {
+  return (
+    <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-xs text-muted-foreground">
+      The {label} could not be downloaded. Your documents are safe on this device.
+      <button type="button" onClick={() => window.location.reload()} className={dialogCancelButton}>Reload</button>
+    </div>
+  );
 }
 
 function relativeTime(timestamp: number) {

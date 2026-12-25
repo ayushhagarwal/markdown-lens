@@ -88,5 +88,21 @@ test("production editor and core rendering work offline without caching user Mar
   await expect(page.locator(".markdown-body .hljs")).toBeVisible();
   await expect(page.locator(".markdown-body .katex")).toBeVisible();
   await expect(page.locator(".markdown-body svg").last()).toBeVisible();
+
+  // Dialogs that were never opened online are cached too.
+  for (const [command, dialog] of [
+    ["Compare", "Compare"],
+    ["Insert or edit table", "table"],
+    ["Print", "PDF"],
+    ["Prepare for AI", "Prepare for AI"],
+  ]) {
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByRole("dialog").locator("input").fill(command);
+    await page.keyboard.press("Enter");
+    const opened = page.getByRole("dialog", { name: new RegExp(dialog, "i") });
+    await expect(opened).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(opened).toBeHidden();
+  }
   expect(consoleErrors).toEqual([]);
 });

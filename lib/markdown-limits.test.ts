@@ -3,9 +3,9 @@ import {
   analyzeMarkdownBudget,
   assertMermaidSourceBudget,
   countWordsBounded,
+  MAX_AUTO_MERMAID_DIAGRAMS,
   MAX_INTERACTIVE_MARKDOWN_CHARACTERS,
   MAX_MARKDOWN_HEADINGS,
-  MAX_MERMAID_DIAGRAMS,
   MAX_MERMAID_GRAPH_STATEMENTS,
 } from "@/lib/markdown-limits";
 
@@ -32,12 +32,18 @@ describe("interactive Markdown budgets", () => {
     ).toMatchObject({ allowed: false, headings: MAX_MARKDOWN_HEADINGS + 1 });
   });
 
-  test("caps aggregate Mermaid diagrams and per-diagram statements", () => {
+  test("many or oversized diagrams never pause the document; each diagram has its own limit", () => {
     const diagrams = Array.from(
-      { length: MAX_MERMAID_DIAGRAMS + 1 },
+      { length: MAX_AUTO_MERMAID_DIAGRAMS + 1 },
       () => "```mermaid\ngraph TD\nA-->B\n```",
     ).join("\n");
-    expect(analyzeMarkdownBudget(diagrams)).toMatchObject({ allowed: false });
+    expect(analyzeMarkdownBudget(diagrams)).toMatchObject({
+      allowed: true,
+      mermaidDiagrams: MAX_AUTO_MERMAID_DIAGRAMS + 1,
+      // Four lines each, so the eighth starts here and the ninth waits for a click.
+      lastAutoMermaidLine: (MAX_AUTO_MERMAID_DIAGRAMS - 1) * 4 + 1,
+    });
+    expect(analyzeMarkdownBudget(`\`\`\`mermaid\n${"A-->B\n".repeat(4_000)}\`\`\``)).toMatchObject({ allowed: true });
     expect(() =>
       assertMermaidSourceBudget(
         Array.from(

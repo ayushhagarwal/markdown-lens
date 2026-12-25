@@ -1,0 +1,227 @@
+import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+
+const editorOf = (page: Page) => page.locator('.cm-content[contenteditable="true"]:visible').first();
+const newDocument = (page: Page) => page.getByRole("button", { name: "New document" }).first().click();
+const row = (page: Page, title: string) =>
+  page.getByRole("complementary", { name: "Documents" }).getByRole("button", { name: new RegExp(`^MD ${title}`) });
+
+/** Text of every stored document, read from IndexedDB rather than the screen. */
+async function storedTexts(page: Page) {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("markdown-lens-workspace");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const records = await new Promise<{ markdown: string }[]>((resolve) => {
+      const request = db.transaction("documents").objectStore("documents").getAll();
+      request.onsuccess = () => resolve(request.result);
+    });
+    db.close();
+    return records.map((record) => record.markdown).filter((text) => !text.startsWith("# Welcome to Markdown Lens"));
+  });
+}
+
+async function openEditor(page: Page) {
+  await page.goto("/editor");
+  await expect(editorOf(page)).toContainText("Welcome to Markdown Lens");
+}
+
+async function openFile(page: Page, name: string, text: string) {
+  await page.getByLabel("Open or convert local documents").setInputFiles({
+    name,
+    mimeType: "text/markdown",
+    buffer: Buffer.from(text),
+  });
+}
+
+test("typing across a document switch never mixes two documents", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "desktop document rail");
+  await openEditor(page);
+  await newDocument(page);
+  await expect(editorOf(page)).toHaveText("");
+  await editorOf(page).click();
+  await page.keyboard.type("Alpha text");
+  await newDocument(page);
+  await editorOf(page).click();
+  await page.keyboard.type("Beta text");
+  await expect(editorOf(page)).toHaveText("Beta text");
+
+  // Straight back to an existing document, and type there at once.
+  await row(page, "Untitled document").last().click();
+  await editorOf(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type(" plus");
+  await expect.poll(async () => (await storedTexts(page)).sort()).toEqual(["Alpha text plus", "Beta text"]);
+  await expect(editorOf(page)).toHaveText("Alpha text plus");
+});
+
+test("undo stops at the document it is used in", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "desktop document rail");
+  await openEditor(page);
+  await newDocument(page);
+  await expect(editorOf(page)).toHaveText("");
+  await editorOf(page).click();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(editorOf(page)).toHaveText("");
+  await page.keyboard.type("Mine");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(editorOf(page)).toHaveText("");
+  await row(page, "Welcome to Markdown Lens").click();
+  await expect(editorOf(page)).toContainText("Welcome to Markdown Lens");
+  await editorOf(page).click();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(editorOf(page)).toContainText("Welcome to Markdown Lens");
+});
+
+test("a file that finishes importing while someone types waits to be opened", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "desktop document rail");
+  await openEditor(page);
+  await newDocument(page);
+  await expect(editorOf(page)).toHaveText("");
+  await editorOf(page).click();
+  await page.keyboard.type("My notes. ");
+  const typing = page.keyboard.type("the quick brown fox jumps over the lazy dog", { delay: 60 });
+  await openFile(page, "handbook.md", "# Handbook\n\nImported body");
+  await typing;
+  await expect(page.getByText("“Handbook” is ready in Documents.")).toBeVisible();
+  await expect.poll(async () => (await storedTexts(page)).sort()).toEqual([
+    "# Handbook\n\nImported body",
+    "My notes. the quick brown fox jumps over the lazy dog",
+  ]);
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(editorOf(page)).toContainText("Imported body");
+});
+
+test("text typed just before a reload is still there", async ({ page }) => {
+  await openEditor(page);
+  await newDocument(page);
+  await expect(editorOf(page)).toHaveText("");
+  await editorOf(page).click();
+  await page.keyboard.type("Kept text and the LAST WORDS");
+  await page.reload();
+  await expect(editorOf(page)).toHaveText("Kept text and the LAST WORDS");
+  await expect.poll(() => storedTexts(page)).toEqual(["Kept text and the LAST WORDS"]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("unsaved-draft")))).toEqual([]);
+});
+
+test("typing without a pause is saved along the way", async ({ page }) => {
+  await openEditor(page);
+  await newDocument(page);
+  await expect(editorOf(page)).toHaveText("");
+  await editorOf(page).click();
+  const typing = page.keyboard.type("word ".repeat(16), { delay: 80 });
+  await expect.poll(async () => (await storedTexts(page))[0]?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(5);
+  expect((await storedTexts(page))[0].length).toBeLessThan(80);
+  await typing;
+});
+
+test("typing with no document open starts one, and deleting the open document closes it", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "desktop document rail");
+  await openEditor(page);
+  const documents = page.getByRole("complementary", { name: "Documents" });
+  await documents.getByRole("button", { name: "Actions for Welcome to Markdown Lens" }).click();
+  await documents.getByRole("menuitem", { name: "Move to Trash" }).click();
+  await expect(documents.getByText("No documents yet.")).toBeVisible();
+  await editorOf(page).click();
+  await page.keyboard.type("Typed into nothing");
+  await expect.poll(() => storedTexts(page)).toEqual(["Typed into nothing"]);
+
+  await documents.getByRole("button", { name: "Trash", exact: true }).click();
+  await row(page, "Welcome to Markdown Lens").click();
+  await expect(editorOf(page)).toContainText("Welcome to Markdown Lens");
+  await documents.getByRole("button", { name: "Actions for Welcome to Markdown Lens" }).click();
+  await documents.getByRole("menuitem", { name: /Delete permanently/ }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
+  await expect(editorOf(page)).toHaveText("Typed into nothing");
+  await editorOf(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type(", and more");
+  await expect.poll(() => storedTexts(page)).toEqual(["Typed into nothing, and more"]);
+});
+
+test("reloading from disk keeps the replaced draft in Versions", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "needs the File System Access API");
+  // Files in the origin's private file system are real handles, without a native picker.
+  await page.addInitScript(() => {
+    const file = async () => (await navigator.storage.getDirectory()).getFileHandle("notes.md", { create: true });
+    const write = async (text: string) => {
+      const stream = await (await file()).createWritable();
+      await stream.write(text);
+      await stream.close();
+    };
+    Object.assign(window, { writeNotes: write, showOpenFilePicker: async () => [await file()] });
+  });
+  const writeNotes = (text: string) =>
+    page.evaluate((value) => (window as unknown as { writeNotes: (text: string) => Promise<void> }).writeNotes(value), text);
+  await openEditor(page);
+  await writeNotes("From disk");
+  await page.getByRole("button", { name: "Open file", exact: true }).click();
+  await expect(editorOf(page)).toHaveText("From disk");
+  await editorOf(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  // Two saved edits within two minutes: only the first is old enough to become a version by itself.
+  await page.keyboard.type(", first edit");
+  await expect.poll(() => storedTexts(page)).toEqual(["From disk, first edit"]);
+  await page.keyboard.type(", second edit");
+  await expect.poll(() => storedTexts(page)).toEqual(["From disk, first edit, second edit"]);
+  await writeNotes("Changed outside the app");
+  await page.keyboard.press("ControlOrMeta+s");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Reload from disk" }).click();
+  await expect(editorOf(page)).toHaveText("Changed outside the app");
+  await page.getByRole("button", { name: "Versions", exact: true }).click();
+  await page.getByRole("dialog", { name: "Local versions" }).getByRole("button", { name: /^Restore / }).first().click();
+  await expect(editorOf(page)).toHaveText("From disk, first edit, second edit");
+});
+
+test("a dialog that cannot be downloaded leaves the editor open", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "desktop command palette");
+  await openEditor(page);
+  const compare = async () => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByRole("dialog").locator("input").fill("compare");
+    await page.keyboard.press("Enter");
+  };
+  await page.route(/\/_next\/static\/.*\.js/, (route) => route.abort());
+  await compare();
+  await expect(page.getByText("That window could not be downloaded.")).toBeVisible();
+  await expect(editorOf(page)).toContainText("Welcome to Markdown Lens");
+
+  // Back online, the same command downloads it again.
+  await page.unrouteAll();
+  await compare();
+  await expect(page.getByRole("dialog", { name: "Compare" })).toBeVisible();
+});
+
+test("HTML export is complete with many diagrams, and refuses a document it would cut off", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "desktop export menu");
+  await openEditor(page);
+  const diagrams = Array.from({ length: 9 }, (_, index) => `\`\`\`mermaid\ngraph TD\nA${index}-->B\n\`\`\``).join("\n\n");
+  await openFile(page, "big.md", `# Many diagrams\n\n${diagrams}\n\n${"Filler text here.\n\n".repeat(1_500)}LAST LINE`);
+  const preview = page.locator(".markdown-body:visible");
+  await expect(preview).toContainText("LAST LINE");
+  await expect(preview.getByRole("button", { name: "Render diagram" })).toHaveCount(9);
+  const exportHtml = async () => {
+    await page.getByRole("button", { name: "More export options" }).click();
+    await page.getByRole("menuitem", { name: /Export HTML/ }).click();
+  };
+  const download = page.waitForEvent("download");
+  await exportHtml();
+  const html = await readFile(await (await download).path(), "utf8");
+  expect(html).toContain("LAST LINE");
+  expect(html).not.toContain("excerpt truncated");
+
+  // "Always render" covers the first eight; the ninth still waits for a click.
+  await preview.getByRole("button", { name: "Always render" }).first().click();
+  await expect(preview.getByRole("img", { name: "Mermaid diagram" })).toHaveCount(8, { timeout: 30_000 });
+  await expect(preview.getByRole("button", { name: "Render diagram" })).toHaveCount(1);
+
+  await openFile(page, "math.md", `# Too much math\n\n${"$a$ ".repeat(2_600)}`);
+  await expect(page.getByText("Interactive preview paused").filter({ visible: true })).toBeVisible();
+  let downloads = 0;
+  page.on("download", () => { downloads += 1; });
+  await exportHtml();
+  await expect(page.getByText("Nothing was exported, because the preview is paused")).toBeVisible();
+  expect(downloads).toBe(0);
+});

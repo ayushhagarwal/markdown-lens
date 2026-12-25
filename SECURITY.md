@@ -48,7 +48,7 @@ Markdown Lens should remain safe by default:
 
 - Input files are limited to 100 MB.
 - Workspace backup files are limited to 64 MiB, 1,000 documents, and 2,000 assets. A single decoded asset is limited to 16 MiB and decoded assets are limited to 48 MiB in aggregate.
-- Interactive Markdown preview parsing is limited to 1,000,000 characters, 50,000 lines, 2,000 headings, bounded code/math/nesting, and eight consent-gated Mermaid diagrams.
+- Interactive Markdown preview parsing is limited to 1,000,000 characters, 50,000 lines, 2,000 headings, and bounded code/math/nesting. Mermaid diagrams are consent-gated, limited individually, and rendered one at a time; “Always render” covers the first eight, and later ones wait for a click.
 - Plain Markdown output is limited to 2 MiB and structured text/HTML input is limited to 4 MiB.
 - ZIP-based formats are limited to 100 entries, 32 MiB per expanded entry, 128 MiB aggregate expansion, and a 200:1 compression ratio. Declared limits are checked before inflation and produced bytes are checked while streaming.
 - Tables are limited to 10,000 rows, Excel's 16,384-column maximum, and 250,000 rectangular cells.
