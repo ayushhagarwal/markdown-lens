@@ -122,11 +122,14 @@ export function BatchConvertDialog({
             warnings: part.warnings,
           });
         }
+        const skipped = result.skipped ?? [];
+        for (const entry of skipped) failures.push({ sourcePath: `${folder}/${entry.path}`, message: entry.message });
         const warnings = parts.reduce((total, part) => total + part.warnings.length, 0);
         update(index, {
           state: "done",
           message: [
-            result.children?.length ? `${parts.length} documents` : "",
+            result.children?.length ? `${parts.length} document${parts.length === 1 ? "" : "s"}` : "",
+            skipped.length ? `${skipped.length} not converted` : "",
             warnings ? `${warnings} warning${warnings === 1 ? "" : "s"}` : "",
           ].filter(Boolean).join(" · ") || undefined,
         });

@@ -2,6 +2,7 @@ import type { LocalConverter } from "@/lib/converters/types";
 import { mainPageContent } from "@/lib/converters/page-content";
 import { readTextFile } from "@/lib/converters/decode-text";
 import { ConverterError } from "@/lib/converters/error";
+import { indentJson, indentXml } from "@/lib/converters/indent-source";
 import {
   assertFileAllowed,
   assertGeneratedMarkdown,
@@ -210,9 +211,9 @@ export const jsonConverter: LocalConverter = {
     assertFileAllowed(file, context);
     assertTextFileSize(file, context.limits.maxGeneratedHtmlChars, "JSON");
     const { text, warning } = await readTextFile(file);
-    const parsed = JSON.parse(text) as unknown;
+    JSON.parse(text);
     const title = titleFromFile(file);
-    const formatted = JSON.stringify(parsed, null, 2);
+    const formatted = indentJson(text, context.limits.maxGeneratedMarkdownChars);
     const markdown = `${markdownHeading(1, title)}\n\n${fencedCodeBlock("json", formatted)}\n`;
     assertGeneratedMarkdown(markdown, context, "JSON document");
     return baseResult(file, {
@@ -237,14 +238,13 @@ export const xmlConverter: LocalConverter = {
   async convert(file, _options, context) {
     assertFileAllowed(file, context);
     assertTextFileSize(file, context.limits.maxGeneratedHtmlChars, "XML");
-    const [{ XMLParser, XMLBuilder, XMLValidator }, { text, warning }] = await Promise.all([
+    const [{ XMLValidator }, { text, warning }] = await Promise.all([
       import("fast-xml-parser"),
       readTextFile(file, "xml"),
     ]);
     const validation = XMLValidator.validate(text);
     if (validation !== true) throw new Error(`Invalid XML near line ${validation.err.line}.`);
-    const parsed = new XMLParser({ ignoreAttributes: false }).parse(text);
-    const formatted = new XMLBuilder({ ignoreAttributes: false, format: true }).build(parsed);
+    const formatted = indentXml(text, context.limits.maxGeneratedMarkdownChars);
     const title = titleFromFile(file);
     const markdown = `${markdownHeading(1, title)}\n\n${fencedCodeBlock("xml", formatted)}\n`;
     assertGeneratedMarkdown(markdown, context, "XML document");

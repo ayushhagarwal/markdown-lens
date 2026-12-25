@@ -61,7 +61,7 @@ test("keeps code, footnotes, superscript, subscript, strikethrough, and image pl
   });
 
   assert.match(markdown, /```text\nconst answer = 42;\n```/);
-  assert.match(markdown, /Footnote\[\^1], exponent\^n\^, water H~2~O, and ~~removed~~\./);
+  assert.match(markdown, /Footnote\^1\^, exponent\^n\^, water H~2~O, and ~~removed~~\./);
   assert.match(markdown, /> \[Image omitted: embedded image 1 \(image\/png\)]/);
 });
 
@@ -71,6 +71,64 @@ test("cleans Word generated anchors, data URI images, and excessive whitespace",
   );
 
   assert.equal(markdown, "Read [section](#)\n\n> [Image omitted: embedded image]\n\nDone.");
+});
+
+test("keeps code exactly as written", () => {
+  const code = "def get_user(ids):\n    return ids[0] * 2  # https://x.y/z\n\n\n- keep\n```\n$5";
+  const markdown = convertWordHtmlToMarkdown({
+    title: "Code",
+    dependencies,
+    escapeDollars: true,
+    html: `<p>See snake_case</p><pre>${code.replace(/\n/g, "<br />")}</pre><pre>    x = 1\ny</pre><p>After https://a.b</p>`,
+  });
+
+  assert.equal(markdown, `# Code\n\nSee snake\\_case\n\n\`\`\`\`text\n${code}\n\`\`\`\`\n\n\`\`\`text\n    x = 1\ny\n\`\`\`\n\nAfter <https://a.b>\n`);
+});
+
+test("keeps the formatting, links, pictures and line breaks in table cells", () => {
+  const markdown = convertWordHtmlToMarkdown({
+    title: "Table",
+    dependencies,
+    escapeDollars: true,
+    html: `<table><thead><tr><th><p><strong>Name</strong></p></th><th><h2>Info</h2></th></tr></thead><tbody>
+      <tr><td><p><img src="assets/a.png" alt="Sales [2026]" /></p></td><td><p><a href="https://example.org/docs">Docs</a> <em>new</em></p></td></tr>
+      <tr><td><p>first</p><p>second</p></td><td><p>line1<br />line2 | $5 &lt;name&gt;</p></td></tr>
+      <tr><td><ul><li>one</li><li>two</li></ul></td><td><pre>a_b[0]<br />c</pre></td></tr>
+      <tr><td><table><tr><td><p>in|1</p></td><td><p>in2</p></td></tr><tr><td><p>in3</p></td></tr></table></td></tr>
+    </tbody></table>`,
+  });
+
+  assert.equal(markdown, [
+    "# Table",
+    "",
+    "| **Name** | Info |",
+    "| --- | --- |",
+    "| ![Sales \\[2026\\]](assets/a.png) | [Docs](https://example.org/docs) *new* |",
+    "| first<br>second | line1<br>line2 \\| \\$5 \\<name> |",
+    "| - one<br>- two | `a_b[0]`<br>`c` |",
+    "| in\\|1 in2<br>in3 |  |",
+    "",
+  ].join("\n"));
+});
+
+test("writes numbers above the line as superscripts, not as missing footnotes", () => {
+  const markdown = convertWordHtmlToMarkdown({
+    title: "Units",
+    dependencies,
+    html: "<p>10 m<sup>2</sup> and 10<sup>-3</sup></p>",
+  });
+
+  assert.equal(markdown, "# Units\n\n10 m^2^ and 10^-3^\n");
+});
+
+test("keeps text that looks like markup", () => {
+  const markdown = convertWordHtmlToMarkdown({
+    title: "Tags",
+    dependencies,
+    html: "<p>Use class=MsoNormal in &lt;p&gt;, 1 &lt; 2</p>",
+  });
+
+  assert.equal(markdown, "# Tags\n\nUse class=MsoNormal in \\<p>, 1 < 2\n");
 });
 
 test("rejects empty Word HTML", () => {

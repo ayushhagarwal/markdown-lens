@@ -42,6 +42,10 @@ const parser = new XMLParser({
   attributeNamePrefix: "",
   parseTagValue: false,
   trimValues: false,
+  // Also what turns on numeric references such as &#252;.
+  htmlEntities: true,
+  // Some exporters prefix every element (x:row). Dublin Core keeps its prefix: dc:title is the book's.
+  transformTagName: (name) => (name.startsWith("dc:") ? name : name.slice(name.indexOf(":") + 1)),
 });
 
 export const spreadsheetConverter: LocalConverter = {
@@ -95,9 +99,7 @@ export const spreadsheetConverter: LocalConverter = {
       });
       const relationshipTarget = relationTargets.get(sheet["r:id"]);
       if (!relationshipTarget) continue;
-      const normalizedTarget = relationshipTarget.startsWith("/")
-        ? relationshipTarget.slice(1)
-        : `xl/${relationshipTarget.replace(/^\.\//, "")}`;
+      const normalizedTarget = resolveArchivePath("xl/workbook.xml", relationshipTarget);
       budget.read(archive[normalizedTarget]);
       const worksheet = parseXml(archive, normalizedTarget)?.worksheet;
       const sheetRows = asArray(worksheet?.sheetData?.row);
@@ -262,15 +264,21 @@ export const presentationConverter: LocalConverter = {
     assertNonEmpty(sections.join(""), "PowerPoint presentation");
     assertGeneratedMarkdown(markdown, context, "PowerPoint presentation");
     const extracted = assets.list();
+    const omitted = assets.omitted.size;
     return baseResult(file, {
       converterId: this.id,
       detectedFormat: "pptx",
       title,
       markdown,
       assets: extracted,
-      warnings: extracted.length
-        ? [`${extracted.length} slide image${extracted.length === 1 ? " was" : "s were"} extracted as document assets.`]
-        : [],
+      warnings: [
+        ...(extracted.length
+          ? [`${extracted.length} slide image${extracted.length === 1 ? " was" : "s were"} extracted as document assets.`]
+          : []),
+        ...(omitted
+          ? [`${omitted} media file${omitted === 1 ? " was" : "s were"} left out because ${omitted === 1 ? "it is" : "they are"} missing or a type browsers cannot show as an image, such as EMF, WMF or SVG.`]
+          : []),
+      ],
       statistics: { slides: slidePaths.length, images: extracted.length, tables, charts },
     });
   },
@@ -278,6 +286,7 @@ export const presentationConverter: LocalConverter = {
 
 /** Collects each referenced media file once, within the converter's asset limits. */
 class PresentationAssets {
+  readonly omitted = new Set<string>();
   private readonly byPath = new Map<string, ConversionAsset>();
   private readonly usedNames = new Set<string>();
   private totalBytes = 0;
@@ -291,8 +300,12 @@ class PresentationAssets {
     const existing = this.byPath.get(path);
     if (existing) return existing;
     const bytes = this.archive[path];
-    // SVG would be scriptable behind a same-origin blob URL; other media is stored as JPEG-typed bytes.
-    if (!bytes || !path.startsWith("ppt/media/") || /\.svgz?$/i.test(path)) return undefined;
+    // Only raster types: SVG would be scriptable behind a same-origin blob URL, and browsers cannot show EMF or WMF.
+    const mimeType = safeImageMimeTypeFromName(path);
+    if (!bytes || !mimeType || !path.startsWith("ppt/media/")) {
+      this.omitted.add(path);
+      return undefined;
+    }
     const { limits } = this.context;
     this.totalBytes += bytes.byteLength;
     if (
@@ -304,8 +317,8 @@ class PresentationAssets {
     }
     const asset: ConversionAsset = {
       name: safeAssetFileName(path, this.usedNames),
-      mimeType: mediaType(path),
-      blob: new Blob([copyBytes(bytes)], { type: mediaType(path) }),
+      mimeType,
+      blob: new Blob([copyBytes(bytes)], { type: mimeType }),
       sourceLocation: path,
       altText: altText || "Image extracted from presentation",
     };
@@ -368,9 +381,7 @@ class BookImages {
     }
     const reference = source.split(/[?#]/, 1)[0];
     if (!reference) return "";
-    const path = [safeDecode(reference), reference]
-      .map((candidate) => resolveArchivePath(chapterPath, candidate))
-      .find((candidate) => this.archive[candidate]);
+    const path = findLinkedPath(this.archive, chapterPath, reference);
     const asset = path ? this.add(path, altText) : undefined;
     if (!asset) {
       this.omitted.add(path ?? reference);
@@ -407,6 +418,13 @@ class BookImages {
   }
 }
 
+/** The archive path a link in a book points at. Links are URLs, so "Part%201.xhtml" names "Part 1.xhtml". */
+function findLinkedPath(archive: Record<string, Uint8Array>, base: string, reference: string) {
+  return [safeDecode(reference), reference]
+    .map((candidate) => resolveArchivePath(base, candidate))
+    .find((candidate) => archive[candidate]);
+}
+
 function safeDecode(value: string) {
   try {
     return decodeURIComponent(value);
@@ -434,10 +452,13 @@ export const epubConverter: LocalConverter = {
   },
   async convert(file, _options, context) {
     assertFileAllowed(file, context);
-    const { entries: archive } = await extractBoundedZip(file, context);
+    const { entries: archive } = await extractBoundedZip(file, officePackageContext(context));
     const container = parseXml(archive, "META-INF/container.xml");
-    const opfPath = container?.container?.rootfiles?.rootfile?.["full-path"];
-    if (!opfPath || !archive[opfPath]) throw new ConverterError("invalid", "This EPUB has no readable package manifest.");
+    // A book can list several versions of itself; the first is the default one.
+    const opfPath = asArray(container?.container?.rootfiles?.rootfile)
+      .map((rootfile) => rootfile["full-path"])
+      .find((path) => archive[path]);
+    if (!opfPath) throw new ConverterError("invalid", "This EPUB has no readable package manifest.");
     const packageDocument = parseXml(archive, opfPath)?.package;
     const title = asArray(packageDocument?.metadata?.["dc:title"]).map(textOf).join(" ").trim() || titleFromFile(file);
     const manifest = new Map(asArray(packageDocument?.manifest?.item).map((item) => [item.id, item.href]));
@@ -445,12 +466,15 @@ export const epubConverter: LocalConverter = {
     const budget = createPartBudget(context, "EPUB");
     const images = new BookImages(archive, context.limits);
     const sections: string[] = [];
+    let missingChapters = 0;
     for (let index = 0; index < spine.length; index += 1) {
       throwIfAborted(context.signal);
       const href = manifest.get(spine[index].idref);
-      if (!href) continue;
-      const contentPath = resolveArchivePath(opfPath, href);
-      if (!archive[contentPath]) continue;
+      const contentPath = href ? findLinkedPath(archive, opfPath, href.split("#", 1)[0]) : undefined;
+      if (!contentPath) {
+        missingChapters += 1;
+        continue;
+      }
       context.onProgress({
         stage: "chapters",
         current: index + 1,
@@ -475,9 +499,14 @@ export const epubConverter: LocalConverter = {
       title,
       markdown,
       assets: images.assets,
-      warnings: images.omitted.size
-        ? [`${images.omitted.size} image${images.omitted.size === 1 ? " was" : "s were"} left out because ${images.omitted.size === 1 ? "it is" : "they are"} missing, too large or an unsupported type such as SVG.`]
-        : [],
+      warnings: [
+        ...(missingChapters
+          ? [`${missingChapters} chapter${missingChapters === 1 ? "" : "s"} listed in the book could not be found in the file and ${missingChapters === 1 ? "was" : "were"} left out.`]
+          : []),
+        ...(images.omitted.size
+          ? [`${images.omitted.size} image${images.omitted.size === 1 ? " was" : "s were"} left out because ${images.omitted.size === 1 ? "it is" : "they are"} missing, too large or an unsupported type such as SVG.`]
+          : []),
+      ],
       statistics: { chapters: sections.length, images: images.assets.length },
     });
   },
@@ -485,7 +514,7 @@ export const epubConverter: LocalConverter = {
 
 export const officeConverters = [spreadsheetConverter, presentationConverter, epubConverter];
 
-/** Applies the Office package file-count cap in place of the general archive cap. */
+/** Applies the package file-count cap in place of the general archive cap. */
 function officePackageContext(context: ConversionContext): ConversionContext {
   return {
     ...context,
@@ -565,24 +594,28 @@ function cellValue(cell: Record<string, unknown>, { sharedStrings, kinds, date19
 }
 
 function rowToValues(row: Record<string, unknown>, format: CellFormat) {
-  const cells = asArray(row?.c as Record<string, unknown> | Record<string, unknown>[]);
   const values: string[] = [];
-  for (const cell of cells) {
-    const reference = String(cell.r ?? "A1");
-    const { column } = parseCellReference(reference);
+  for (const { cell, column } of cellsInRow(row)) {
     while (values.length < column) values.push("");
     values[column] = cellValue(cell, format);
   }
   return values;
 }
 
+/** A row's cells with their columns. A cell without a reference follows the one before it. */
+function cellsInRow(row: Record<string, unknown>) {
+  let column = -1;
+  return asArray(row?.c as Record<string, unknown> | Record<string, unknown>[]).map((cell) => {
+    column = cell.r === undefined ? column + 1 : parseCellReference(String(cell.r)).column;
+    return { cell, column };
+  });
+}
+
 /** Refuses a sparse sheet before its rows are padded: one cell in the last column makes a row 16,384 wide. */
 function assertTableFits(rows: Record<string, unknown>[], limits: ConversionContext["limits"]) {
   let width = 0;
   for (const row of rows) {
-    for (const cell of asArray(row?.c as Record<string, unknown> | Record<string, unknown>[])) {
-      width = Math.max(width, parseCellReference(String(cell.r ?? "A1")).column + 1);
-    }
+    for (const { column } of cellsInRow(row)) width = Math.max(width, column + 1);
   }
   if (width > limits.maxTableColumns || rows.length * width > limits.maxTableCells) {
     throw new ConverterError("resource-limit", "This worksheet covers too many cells to convert safely.");
@@ -622,8 +655,10 @@ function numericPathSort(left: string, right: string) {
   return Number(left.match(/\d+/)?.[0]) - Number(right.match(/\d+/)?.[0]);
 }
 
-function resolveArchivePath(base: string, relative: string) {
-  const segments = base.split("/").slice(0, -1).concat(relative.split("/"));
+/** Resolves a target against the part that names it. One that starts with "/" counts from the archive's root. */
+function resolveArchivePath(base: string, target: string) {
+  const folder = target.startsWith("/") ? [] : base.split("/").slice(0, -1);
+  const segments = folder.concat(target.split("/"));
   const result: string[] = [];
   for (const segment of segments) {
     if (!segment || segment === ".") continue;
@@ -631,8 +666,4 @@ function resolveArchivePath(base: string, relative: string) {
     else result.push(segment);
   }
   return result.join("/");
-}
-
-function mediaType(path: string) {
-  return safeImageMimeTypeFromName(path) ?? "image/jpeg";
 }

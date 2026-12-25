@@ -833,7 +833,7 @@ export function MarkdownLensApp() {
 
   /** The last import finished while someone was typing, so its notice must stay on screen. */
   const importWaitingRef = useRef(false);
-  const openImportedDocument = useCallback((document: DocumentRecord) => {
+  const openImportedDocument = useCallback((document: DocumentRecord, note: string) => {
     const open = () => {
       openInEditor(document);
       setMobilePane("preview");
@@ -841,9 +841,10 @@ export function MarkdownLensApp() {
     importWaitingRef.current = isTyping();
     if (!importWaitingRef.current) {
       open();
+      if (note) setNotice({ message: note, tone: "info" });
       return;
     }
-    setNotice({ message: `“${document.title}” is ready in Documents.`, tone: "success", actionLabel: "Open", onAction: open });
+    setNotice({ message: [`“${document.title}” is ready in Documents.`, note].filter(Boolean).join(" "), tone: "success", actionLabel: "Open", onAction: open });
   }, [isTyping, openInEditor]);
 
   const noteConversion = useCallback(({ warned }: { warned: boolean }) => {

@@ -1,6 +1,5 @@
 import { ConverterError, throwIfAborted } from "@/lib/converters/error";
 import {
-  assertGeneratedMarkdown,
   baseResult,
   extensionOf,
   titleFromFile,
@@ -13,6 +12,7 @@ import {
   type ConversionResult,
   type ConverterProgress,
   type LocalConverter,
+  type SkippedFile,
 } from "@/lib/converters/types";
 import { copyBytes } from "@/lib/bytes";
 
@@ -79,6 +79,8 @@ export async function convertLocalFile(
   };
 }
 
+const SYSTEM_FILE = /(?:^|\/)(?:\.[^/]*|Thumbs\.db|desktop\.ini)$/i;
+
 async function convertArchive(file: File, options: ConversionOptions, context: ConversionContext) {
   context.onProgress({ stage: "archive", message: `Inspecting “${file.name}” safely…` });
   const { entries, expandedBytes } = await extractBoundedZip(
@@ -88,12 +90,12 @@ async function convertArchive(file: File, options: ConversionOptions, context: C
   );
   const paths = Object.keys(entries);
   const children: ConversionResult[] = [];
-  const warnings: string[] = [];
+  const skipped: SkippedFile[] = [];
   for (let index = 0; index < paths.length; index += 1) {
     throwIfAborted(context.signal);
     const path = paths[index];
     if (extensionOf(path) === "zip") {
-      warnings.push(`Nested archive skipped: ${path}`);
+      skipped.push({ path, message: "It is a ZIP inside a ZIP." });
       continue;
     }
     context.onProgress({
@@ -105,31 +107,39 @@ async function convertArchive(file: File, options: ConversionOptions, context: C
     const nestedFile = new File([copyBytes(entries[path])], path, { type: guessMimeType(path) });
     const converter = await findConverter(nestedFile);
     if (!converter || converter.id === "legacy-office") {
-      warnings.push(`Unsupported archive entry skipped: ${path}`);
+      // Nobody put .DS_Store or Thumbs.db there on purpose, so leaving them out is not news.
+      if (!SYSTEM_FILE.test(path)) skipped.push({ path, message: "It is not a supported format." });
       continue;
     }
     try {
       const child = await converter.convert(nestedFile, options, context);
       if (child.markdown.trim()) children.push(child);
-      else warnings.push(`Empty file skipped: ${path}`);
+      else skipped.push({ path, message: "It is empty." });
     } catch (error) {
       throwIfAborted(context.signal);
-      warnings.push(`${path}: ${error instanceof Error ? error.message : "conversion failed"}`);
+      skipped.push({ path, message: error instanceof Error ? error.message : "Conversion failed." });
     }
   }
   if (children.length === 0) throw new ConverterError("no-text", "This ZIP contains no supported readable documents.");
-  const title = titleFromFile(file);
-  const markdown = `# ${title}\n\n${children.map((child) => child.markdown).join("\n\n---\n\n")}`;
-  assertGeneratedMarkdown(markdown, context, "ZIP archive");
   return baseResult(file, {
     converterId: "archive",
     detectedFormat: "zip",
-    title,
-    markdown,
+    title: titleFromFile(file),
+    // Each file opens as its own document, from `children`.
+    markdown: "",
     children,
-    warnings,
+    skipped,
     statistics: { entries: paths.length, converted: children.length, expandedBytes },
   });
+}
+
+/** Says which files of an archive were left out, in one line; empty when none were. */
+export function describeSkippedFiles(archiveName: string, skipped: readonly SkippedFile[] = []) {
+  if (skipped.length === 0) return "";
+  if (skipped.length === 1) return `“${skipped[0].path}” in “${archiveName}” was not opened. ${skipped[0].message}`;
+  const names = skipped.slice(0, 3).map(({ path }) => `“${path}”`).join(", ");
+  const more = skipped.length > 3 ? ` and ${skipped.length - 3} more` : "";
+  return `${skipped.length} files in “${archiveName}” were not opened: ${names}${more}.`;
 }
 
 function guessMimeType(path: string) {

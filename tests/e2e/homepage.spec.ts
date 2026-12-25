@@ -53,7 +53,7 @@ test("homepage puts every tool one click away", async ({ page }, testInfo) => {
 
   const schemas = await page.locator('script[type="application/ld+json"]').allTextContents();
   expect(schemas.join(" ")).not.toContain("FAQPage");
-  expect(schemas.join(" ")).toContain('"softwareVersion":"2.5.1"');
+  expect(schemas.join(" ")).toContain('"softwareVersion":"2.5.2"');
 });
 
 test("trying the sample PDF opens it in the editor", async ({ page }, testInfo) => {

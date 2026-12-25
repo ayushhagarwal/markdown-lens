@@ -94,7 +94,7 @@ export function assetFolderName(outputPath: string) {
   );
 }
 
-const MARKDOWN_ASSET_LINK = /(!?)\[([^\]\n]*)\]\(assets\/([^)\s]+)((?:\s+"[^"\n]*")?)\)/g;
+const MARKDOWN_ASSET_LINK = /(!?)\[((?:[^\]\\\n]|\\.)*)\]\(assets\/([^)\s]+)((?:\s+"[^"\n]*")?)\)/g;
 const HTML_ASSET_SRC = /(<img\b[^>]*?\bsrc=["'])assets\/([^"']+)(["'])/gi;
 
 /**
@@ -111,7 +111,7 @@ export function rewriteAssetLinks(
   return markdown
     .replace(MARKDOWN_ASSET_LINK, (_match, bang: string, text: string, name: string, title: string) => {
       const target = targetFor(name);
-      if (style === "obsidian") return bang ? `![[${target}]]` : `[[${target}|${text || name}]]`;
+      if (style === "obsidian") return bang ? `![[${target}]]` : `[[${target}|${text.replace(/\\([\\[\]])/g, "$1") || name}]]`;
       return `${bang}[${text}](${target}${title})`;
     })
     .replace(HTML_ASSET_SRC, (_match, before: string, name: string, quote: string) => `${before}${targetFor(name)}${quote}`);

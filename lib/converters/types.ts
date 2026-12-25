@@ -25,8 +25,8 @@ export type ConversionLimits = {
   maxFileBytes: number;
   maxArchiveEntries: number;
   /**
-   * File-count cap for Office packages (PPTX, XLSX). They hold many small XML parts,
-   * and only the parts a converter selects are inflated, so the byte limits still apply.
+   * File-count cap for one document stored as a package (DOCX, PPTX, XLSX, EPUB). They hold
+   * many small parts, and the byte and compression limits still apply to the ones that are read.
    */
   maxOfficePackageEntries: number;
   maxArchiveEntryBytes: number;
@@ -61,7 +61,11 @@ export type ConversionResult = {
   source: DocumentSource;
   assets: Array<Omit<DocumentAsset, "id" | "documentId">>;
   children?: ConversionResult[];
+  /** Files in an archive that were not converted, and why. */
+  skipped?: SkippedFile[];
 };
+
+export type SkippedFile = { path: string; message: string };
 
 export type LocalConverter = {
   id: string;
