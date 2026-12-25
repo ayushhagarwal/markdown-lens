@@ -771,12 +771,18 @@ export function MarkdownLensApp() {
   const holdRowFocus = useCallback((id: string) => {
     const rows = () => Array.from(documentListRef.current?.querySelectorAll<HTMLElement>("[data-document-row]") ?? []);
     const index = rows().findIndex((row) => row.dataset.documentRow === id);
-    return ({ always = false } = {}) => {
+    const focus = () => {
+      const left = rows();
+      const next = left[Math.min(Math.max(index, 0), left.length - 1)]?.querySelector<HTMLElement>("[data-row-actions]");
+      (next ?? documentListRef.current?.querySelector<HTMLElement>("button") ?? documentSearchRef.current)?.focus();
+    };
+    return ({ now = false } = {}) => {
+      if (now) {
+        focus();
+        return;
+      }
       window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
-        if (!always && document.activeElement !== document.body) return;
-        const left = rows();
-        const next = left[Math.min(Math.max(index, 0), left.length - 1)]?.querySelector<HTMLElement>("[data-row-actions]");
-        (next ?? documentListRef.current?.querySelector<HTMLElement>("button") ?? documentSearchRef.current)?.focus();
+        if (document.activeElement === document.body) focus();
       }));
     };
   }, []);
@@ -814,8 +820,9 @@ export function MarkdownLensApp() {
     const focusNextRow = holdRowFocus(deleteTarget.id);
     await deleteDocument(deleteTarget.id);
     await localFiles.forgetDocument(deleteTarget.id);
-    setDeleteTarget(null);
-    focusNextRow({ always: true });
+    // In one step: a moment later, someone may have clicked into the editor and started typing.
+    flushSync(() => setDeleteTarget(null));
+    focusNextRow({ now: true });
   }, [deleteDocument, deleteTarget, holdRowFocus, localFiles]);
 
   const duplicate = useCallback(async (document: DocumentRecord) => {

@@ -84,8 +84,9 @@ test("a file that finishes importing while someone types waits to be opened", as
   await page.keyboard.type("My notes. ");
   const typing = page.keyboard.type("the quick brown fox jumps over the lazy dog", { delay: 60 });
   await openFile(page, "handbook.md", "# Handbook\n\nImported body");
+  // The message stays while the pointer is on it.
+  await page.getByText("“Handbook” is ready in Documents.").hover();
   await typing;
-  await expect(page.getByText("“Handbook” is ready in Documents.")).toBeVisible();
   await expect.poll(async () => (await storedTexts(page)).sort()).toEqual([
     "# Handbook\n\nImported body",
     "My notes. the quick brown fox jumps over the lazy dog",
@@ -133,11 +134,19 @@ test("typing with no document open starts one, and deleting the open document cl
   await expect(editorOf(page)).toContainText("Welcome to Markdown Lens");
   await documents.getByRole("button", { name: "Actions for Welcome to Markdown Lens" }).click();
   await documents.getByRole("menuitem", { name: /Delete permanently/ }).click();
+  // Slow frames, so that anything still moving focus after the dialog closes does it while typing.
+  await page.evaluate(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) => request(() => window.setTimeout(() => callback(performance.now()), 100));
+  });
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
+  // Without waiting: focus is there as soon as the dialog is gone, and does not move later.
+  expect(await documents.locator(":focus").count()).toBe(1);
   await expect(editorOf(page)).toHaveText("Typed into nothing");
   await editorOf(page).click();
   await page.keyboard.press("ControlOrMeta+End");
-  await page.keyboard.type(", and more");
+  await page.keyboard.type(", and more", { delay: 40 });
   await expect.poll(() => storedTexts(page)).toEqual(["Typed into nothing, and more"]);
 });
 
