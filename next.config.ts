@@ -7,6 +7,8 @@ const markdownPages = sitemapPaths.map((entry) => entry.path.slice(1)).filter(Bo
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   devIndicators: false,
+  // Only CI's PWA test build sets this; every other build still type-checks.
+  typescript: { ignoreBuildErrors: process.env.SKIP_BUILD_TYPECHECK === "1" },
   async rewrites() {
     const acceptsMarkdown = [{ type: "header" as const, key: "accept", value: "(.*)text/markdown(.*)" }];
     return {
