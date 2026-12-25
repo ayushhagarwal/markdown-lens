@@ -35,14 +35,15 @@ type UseExportsOptions = {
   activeDocument: DocumentRecord | undefined;
   /** Flushes the editor into the workspace. Resolves null when the save failed. */
   persistActiveDraft: () => Promise<DocumentRecord | null | undefined>;
-  visiblePreview: () => HTMLElement | null;
+  /** Resolves once the preview shows the latest text. */
+  currentPreview: () => Promise<HTMLElement | null>;
   /** Runs after each export that succeeded. */
   onExported: () => void;
   notify: (notice: { message: string; tone?: ToastTone; duration?: number }) => void;
 };
 
 /** Downloads, clipboard and print output for the open document and the whole workspace. */
-export function useExports({ markdown, activeDocument, persistActiveDraft, visiblePreview, onExported, notify }: UseExportsOptions) {
+export function useExports({ markdown, activeDocument, persistActiveDraft, currentPreview, onExported, notify }: UseExportsOptions) {
   function downloadMarkdown() {
     if (!markdown.trim()) return false;
     downloadBlob(new Blob([markdown], { type: "text/markdown;charset=utf-8" }), `${toFileName(activeDocument?.title ?? getDocumentTitle(markdown))}.md`);
@@ -62,9 +63,9 @@ export function useExports({ markdown, activeDocument, persistActiveDraft, visib
   }
 
   /** The preview to export, or null with a notice when it shows only part of the document. */
-  function exportablePreview() {
+  async function exportablePreview() {
     const budget = analyzeMarkdownBudget(markdown);
-    if (budget.allowed) return visiblePreview();
+    if (budget.allowed) return currentPreview();
     notify({
       message: `Nothing was exported, because the preview is paused and part of the text would be missing. ${budget.reason} Download it as Markdown or Word instead.`,
       tone: "error",
@@ -74,7 +75,7 @@ export function useExports({ markdown, activeDocument, persistActiveDraft, visib
   }
 
   async function exportHtml() {
-    const preview = exportablePreview();
+    const preview = await exportablePreview();
     if (!preview) return;
     const html = buildStandaloneHtmlDocument({
       title: activeDocument?.title ?? getDocumentTitle(markdown),
@@ -105,7 +106,7 @@ export function useExports({ markdown, activeDocument, persistActiveDraft, visib
 
   async function printDocument(settings: PdfSettings) {
     writeLocalPreference(PDF_SETTINGS_KEY, JSON.stringify(settings));
-    const preview = exportablePreview();
+    const preview = await exportablePreview();
     if (!preview) return;
     const title = activeDocument?.title ?? getDocumentTitle(markdown);
     try {
@@ -122,8 +123,8 @@ export function useExports({ markdown, activeDocument, persistActiveDraft, visib
     }
   }
 
-  function copyAsRichText() {
-    const preview = exportablePreview();
+  async function copyAsRichText() {
+    const preview = await exportablePreview();
     if (!preview) return;
     copyRichText(preview, markdown).then(() => {
       notify({ message: "Copied as rich text. Paste into Docs, Gmail, Notion or Word.", tone: "success" });

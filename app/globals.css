@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 
 @custom-variant dark (&:is(.dark *));
+/* Phones held sideways, and desktop pages at 200% zoom and more. */
+@custom-variant short (@media (max-height: 500px));
 
 @theme inline {
   --color-background: hsl(var(--background));

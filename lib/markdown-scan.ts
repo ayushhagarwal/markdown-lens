@@ -89,11 +89,17 @@ const QUOTE = /^(?: {0,3}>[ \t]?)+/;
 const FENCE_OPEN = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
 const HR = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const ATX = /^( {0,3})(#{1,6})(?=[ \t]|$)/;
-const ATX_NO_SPACE = /^( {0,3})(#{1,6})(?=[^\s#])/;
+/**
+ * A heading typed without its space. One `#` before a lowercase word, a number or capitals is
+ * far more often a tag, an issue number or a colour, so only `#Title` counts there.
+ */
+const ATX_NO_SPACE = /^( {0,3})(#{2,6}(?=[^\s#])|#(?=\p{Lu}(?:\p{Ll}|\s|$)))/u;
 const SETEXT = /^ {0,3}(=+|-+)[ \t]*$/;
 const BULLET = /^([ \t]*)([-*+])([ \t]+|$)/;
 const ORDERED = /^([ \t]*)(\d{1,9})([.)])([ \t]+|$)/;
 const MATH_OPEN = /^[ \t]*\$\$/;
+/** An opening `$$` with no other dollar sign on its line also ends a paragraph. */
+const MATH_FENCE = /^[ \t]*\${2,}[^$]*$/;
 const COMMENT_OPEN = /^ {0,3}<!--/;
 const RAW_HTML = /^ {0,3}<(script|pre|style|textarea)(?=[\s>]|$)/i;
 const HTML_BLOCK =
@@ -473,7 +479,7 @@ export function scanMarkdown(markdown: string): MarkdownScan {
       return;
     }
 
-    if (MATH_OPEN.test(content) && indent <= blockIndentLimit && !prevParagraph) {
+    if (MATH_OPEN.test(content) && indent <= blockIndentLimit && (!prevParagraph || MATH_FENCE.test(content))) {
       popLists(indent);
       line.kind = "math";
       const rest = content.trim().slice(2);

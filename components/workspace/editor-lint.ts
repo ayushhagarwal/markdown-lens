@@ -2,6 +2,7 @@ import { lintGutter, linter, type Diagnostic } from "@codemirror/lint";
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { formatMarkdown, selectLintFixes, type MarkdownFormatOptions } from "@/lib/markdown-format";
+import { lineChanges } from "@/lib/line-changes";
 import { lintMarkdown, type MarkdownIssue, type MarkdownLintOptions } from "@/lib/markdown-lint";
 
 export type MarkdownLintExtensionOptions = {
@@ -71,26 +72,22 @@ export function fixAllMarkdownIssues(view: EditorView, options?: MarkdownLintOpt
 }
 
 /**
- * Formats the document as one undoable transaction that only replaces the
- * changed middle section, so the cursor and scroll position stay put.
+ * Formats the document as one undoable transaction that only touches the
+ * lines that change, so the cursor and scroll position stay put.
  * Returns whether anything changed.
  */
 export function formatMarkdownDocument(view: EditorView, options?: MarkdownFormatOptions) {
   const current = view.state.doc.toString();
   const next = formatMarkdown(current, options);
   if (next === current) return false;
-  let start = 0;
-  const limit = Math.min(current.length, next.length);
-  while (start < limit && current.charCodeAt(start) === next.charCodeAt(start)) start += 1;
-  let end = 0;
-  while (
-    end < limit - start &&
-    current.charCodeAt(current.length - 1 - end) === next.charCodeAt(next.length - 1 - end)
-  ) {
-    end += 1;
-  }
+  const { scrollDOM } = view;
+  const top = view.lineBlockAtHeight(scrollDOM.scrollTop);
+  const inside = scrollDOM.scrollTop - top.top;
+  const changes = view.state.changes(lineChanges(current, next));
   view.dispatch({
-    changes: { from: start, to: current.length - end, insert: next.slice(start, next.length - end) },
+    changes,
+    // The same line stays at the top, however many blank lines came or went above it.
+    effects: EditorView.scrollIntoView(changes.mapPos(top.from), { y: "start", yMargin: -inside }),
     userEvent: "input.format",
   });
   return true;

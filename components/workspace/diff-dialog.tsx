@@ -236,7 +236,7 @@ export function DiffDialog({
   const spacerStyle: CSSProperties = { width: `calc(${maxColumns}ch + 1rem)` };
 
   return (
-    <DialogShell onClose={onClose} labelledBy={titleId} className="flex h-[min(92vh,60rem)] max-w-6xl flex-col overflow-hidden">
+    <DialogShell onClose={onClose} labelledBy={titleId} className="flex h-[min(92vh,60rem)] max-w-6xl flex-col overflow-hidden short:block short:h-auto short:overflow-y-auto">
       <div className="shrink-0 border-b border-border p-4 sm:px-5">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
@@ -353,7 +353,7 @@ export function DiffDialog({
           aria-label={`Differences between ${left.label} and ${right.label}`}
           tabIndex={0}
           onWheel={hasScrollbar ? handleWheel : undefined}
-          className={cn("relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-panel", focusRing, "focus-visible:ring-inset")}
+          className={cn("relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-panel short:h-[75dvh]", focusRing, "focus-visible:ring-inset")}
         >
           <div ref={tableWrapRef}>
             <table className="w-full table-fixed border-collapse font-mono text-xs leading-5">

@@ -7,6 +7,7 @@ import "katex/dist/katex.min.css";
 
 import {
   createContext,
+  memo,
   useContext,
   useEffect,
   useMemo,
@@ -44,7 +45,8 @@ let mermaidRenderQueue: Promise<void> = Promise.resolve();
 const LastAutoMermaidLine = createContext(Number.POSITIVE_INFINITY);
 
 
-export function MarkdownPreview({
+/** Memoised: rendering parses the whole document. */
+export const MarkdownPreview = memo(function MarkdownPreview({
   markdown,
   theme,
   previewRef,
@@ -103,12 +105,12 @@ export function MarkdownPreview({
   if (!budget.allowed) {
     return (
       <div ref={previewRef} className="mx-auto w-full max-w-[860px] px-7 pb-24 pt-6 lg:px-9">
-        <div className="border border-amber-500/35 bg-amber-500/10 p-4 text-sm text-amber-200">
+        <div className="border border-amber-500/35 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
           <div className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="h-4 w-4" aria-hidden />
             Interactive preview paused
           </div>
-          <p className="mt-2 text-xs leading-5 text-amber-100/80">
+          <p className="mt-2 text-xs leading-5 text-amber-950 dark:text-amber-100/80">
             {budget.reason} You can still edit all of it and download it as Markdown or Word.
           </p>
         </div>
@@ -135,7 +137,7 @@ export function MarkdownPreview({
       </LastAutoMermaidLine.Provider>
     </div>
   );
-}
+});
 
 function useMarkdownComponents(theme: "light" | "dark", assetUrls: Record<string, string>): Components {
   return useMemo(
@@ -381,7 +383,7 @@ function MermaidDiagram({ code, theme, line }: { code: string; theme: "light" | 
   }
   if (state.status === "error") {
     return (
-      <div className="not-prose my-5 border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
+      <div role="alert" className="not-prose my-5 border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-800 dark:text-red-300">
         <strong>Mermaid diagram could not be rendered.</strong>
         <pre className="mt-3 whitespace-pre-wrap text-xs">{state.error}</pre>
       </div>

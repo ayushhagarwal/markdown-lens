@@ -7,9 +7,10 @@ import { history, isolateHistory } from "@codemirror/commands";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { getSearchQuery, openSearchPanel } from "@codemirror/search";
 import { Compartment, Prec, type Extension } from "@codemirror/state";
-import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { EditorView, keymap, ViewPlugin, type Command, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { clipboardImageFiles } from "@/lib/clipboard-images";
+import { insertLink, toggleInlineFormat, wrapSelection, type InlineFormat } from "@/lib/editor-formatting";
 import { clipboardHtmlToMarkdown, fitPastedMarkdown, formattedClipboardHtml } from "@/lib/smart-paste";
 
 const MAX_COUNTED_MATCHES = 10_000;
@@ -54,6 +55,41 @@ const markdownHighlightStyle = HighlightStyle.define([
   { tag: tags.quote, color: "hsl(var(--muted-foreground))", fontStyle: "italic" },
 ]);
 const markdownHighlighting = Prec.highest(syntaxHighlighting(markdownHighlightStyle));
+
+export type FormatCommand = InlineFormat | "link";
+
+function runFormat(view: EditorView, format: FormatCommand) {
+  if (view.state.readOnly) return false;
+  view.dispatch(format === "link" ? insertLink(view.state) : toggleInlineFormat(view.state, format));
+  return true;
+}
+
+const formatCommand = (format: FormatCommand): Command => (view) => runFormat(view, format);
+
+/** Goes before the default keys, where Mod-i selects the paragraph around the cursor. */
+const formatting = Prec.high([
+  keymap.of([
+    { key: "Mod-b", run: formatCommand("bold"), preventDefault: true },
+    { key: "Mod-i", run: formatCommand("italic"), preventDefault: true },
+    { key: "Mod-e", run: formatCommand("code"), preventDefault: true },
+    { key: "Mod-Shift-x", run: formatCommand("strikethrough"), preventDefault: true },
+    { key: "Mod-Shift-k", run: formatCommand("link"), preventDefault: true },
+  ]),
+  EditorView.inputHandler.of((view, from, to, text) => {
+    const { main } = view.state.selection;
+    if (from !== main.from || to !== main.to) return false;
+    const wrap = wrapSelection(view.state, text);
+    if (wrap) view.dispatch(wrap);
+    return wrap !== null;
+  }),
+]);
+
+/** Id of the text that explains how the keyboard leaves the editor. */
+const EDITOR_KEYBOARD_HINT_ID = "markdown-editor-keyboard-hint";
+const accessibleName = EditorView.contentAttributes.of({
+  "aria-label": "Markdown editor",
+  "aria-describedby": EDITOR_KEYBOARD_HINT_ID,
+});
 
 class SearchMatchStatus {
   private timer: number | null = null;
@@ -175,6 +211,7 @@ export type MarkdownEditorActions = {
   revealLine: (line: number) => void;
   moveCursorToLine: (line: number) => void;
   insertText: (text: string) => void;
+  format: (format: FormatCommand) => void;
   /** Pastes formatted content as Markdown; false when the clipboard has none. */
   pasteFormatted: (data: DataTransfer) => boolean;
   scrollElement: () => HTMLElement;
@@ -264,9 +301,6 @@ export const MarkdownEditor = memo(function MarkdownEditor({
     (update: ViewUpdate) => {
       // onCursorChange must not re-render the workspace (see CursorStatus); it runs on every move.
       if (!update.selectionSet && !update.docChanged) return;
-      // The workspace mounts a desktop and a mobile editor and syncs text into both; only the
-      // one being used may report, or the hidden one's cursor (left at 1:1) wins every keystroke.
-      if (!update.view.hasFocus) return;
       const head = update.state.selection.main.head;
       const line = update.state.doc.lineAt(head);
       onCursorChange({ line: line.number, column: head - line.from + 1 });
@@ -280,6 +314,8 @@ export const MarkdownEditor = memo(function MarkdownEditor({
       markdownHighlighting,
       ...(lineWrap ? [EditorView.lineWrapping] : []),
       searchMatchStatus,
+      formatting,
+      accessibleName,
       ...(extraExtensions ?? []),
       EditorView.domEventHandlers({
         paste(event, view) {
@@ -389,6 +425,10 @@ export const MarkdownEditor = memo(function MarkdownEditor({
           });
           view.focus();
         },
+        format(format) {
+          runFormat(view, format);
+          view.focus();
+        },
         pasteFormatted(data) {
           const handled = pasteFormatted(view, data, (revert) => onPasteConvertedRef.current(revert));
           if (handled) view.focus();
@@ -428,11 +468,10 @@ export const MarkdownEditor = memo(function MarkdownEditor({
   });
 
   return (
-    <div
-      ref={setContainer}
-      aria-label="Markdown editor"
-      className={`cm-theme-${theme} h-full overflow-hidden`}
-    />
+    <>
+      <p id={EDITOR_KEYBOARD_HINT_ID} hidden>Tab indents. To leave the editor, press Escape, then Tab.</p>
+      <div ref={setContainer} className={`cm-theme-${theme} h-full overflow-hidden`} />
+    </>
   );
 }, (previous, next) =>
   previous.value === next.value &&
