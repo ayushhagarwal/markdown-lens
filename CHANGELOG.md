@@ -6,9 +6,22 @@ All notable Markdown Lens changes are documented here.
 
 ### Fixed
 
+- Typing right after switching documents, creating one or importing a file no longer puts one document's text into another. A file that finishes importing while you type waits in Documents, with a button to open it.
+- Undo stays inside the open document. It used to bring back the text of the one shown before.
+- Text typed just before a reload or a closed tab is kept, and typing without a pause is saved every two seconds.
+- Typing with no document open starts a new one, and permanently deleting the open document closes it. Text typed there used to be lost.
+- "Reload from disk" always keeps the replaced draft in Versions, as it says.
+- Compare, the table editor, PDF export and Prepare for AI open offline. If one cannot be downloaded, a message says so and the editor stays open.
+- Documents with more than eight Mermaid diagrams are previewed and exported in full. When a preview is paused for another reason, HTML, PDF and rich text exports say so instead of leaving text out.
 - Cancelling OCR of a scanned PDF stops it right away and the next file opens. It used to stay on "Reading scanned page" and block every file after it. Stop in Batch convert works the same way.
 - Cancelling OCR of an image stops it. It used to carry on and open the document anyway.
 - A document you renamed keeps its name when you start typing in it, and typing in one empty document no longer renames another.
+- Saving to a file and switching documents right away writes the document you saved. It used to write the other one's text into the file.
+- Text typed while a pasted image is being saved is kept, and pasting an image no longer overwrites what another tab saved.
+- One old SVG image or a very long image description no longer stops a whole backup from being restored. The backup leaves out what it cannot hold and says so.
+- Converting a file dated before 1970 no longer makes its document disappear after a reload. Documents lost that way come back.
+- Format document keeps table rows without a pipe in their table, leaves code that quotes a fence alone, numbers `1.` and `1)` lists separately, and no longer turns a line at the top into front matter.
+- The table editor no longer opens on tables inside comments, HTML and indented code, where it could remove the closing tag.
 
 ## v2.4.0 - 2026-12-23
 

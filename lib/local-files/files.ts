@@ -1,3 +1,4 @@
+import { decodeText } from "@/lib/converters/decode-text";
 import { isAbortError, toLocalFileError } from "@/lib/local-files/errors";
 import { isFileSystemAccessSupported } from "@/lib/local-files/support";
 
@@ -20,6 +21,8 @@ export type LocalFileStat = {
 export type LocalFileContents = LocalFileStat & {
   name: string;
   text: string;
+  /** Set when the file is not UTF-8. Saving always writes UTF-8. */
+  encoding?: string;
 };
 
 export type OpenedLocalFile = LocalFileContents & {
@@ -60,7 +63,14 @@ export function suggestedFileName(title: string) {
 export async function readFileHandle(handle: FileSystemFileHandle): Promise<LocalFileContents> {
   try {
     const file = await handle.getFile();
-    return { name: file.name, text: await file.text(), lastModified: file.lastModified, size: file.size };
+    const { text, encoding } = decodeText(new Uint8Array(await file.arrayBuffer()));
+    return {
+      name: file.name,
+      text,
+      lastModified: file.lastModified,
+      size: file.size,
+      ...(encoding === "utf-8" ? {} : { encoding }),
+    };
   } catch (error) {
     throw toLocalFileError(error);
   }

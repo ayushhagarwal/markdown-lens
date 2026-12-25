@@ -6,6 +6,9 @@ import "katex/dist/katex.min.css";
 /* eslint-disable @next/next/no-img-element -- preview images may be local blobs or consent-gated remote URLs */
 
 import {
+  createContext,
+  memo,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -38,9 +41,12 @@ import { paintSankeyFlows } from "@/lib/mermaid-sankey";
 import { assertMermaidDiagramSafe, sanitizeMermaidSvg, stripMermaidRemoteResources } from "@/lib/mermaid-security";
 
 let mermaidRenderQueue: Promise<void> = Promise.resolve();
+/** Diagrams below this line wait for a click even when "Always render" is on. */
+const LastAutoMermaidLine = createContext(Number.POSITIVE_INFINITY);
 
 
-export function MarkdownPreview({
+/** Memoised: rendering parses the whole document. */
+export const MarkdownPreview = memo(function MarkdownPreview({
   markdown,
   theme,
   previewRef,
@@ -99,13 +105,13 @@ export function MarkdownPreview({
   if (!budget.allowed) {
     return (
       <div ref={previewRef} className="mx-auto w-full max-w-[860px] px-7 pb-24 pt-6 lg:px-9">
-        <div className="border border-amber-500/35 bg-amber-500/10 p-4 text-sm text-amber-200">
+        <div className="border border-amber-500/35 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
           <div className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="h-4 w-4" aria-hidden />
             Interactive preview paused
           </div>
-          <p className="mt-2 text-xs leading-5 text-amber-100/80">
-            {budget.reason} The full source remains editable and exportable.
+          <p className="mt-2 text-xs leading-5 text-amber-950 dark:text-amber-100/80">
+            {budget.reason} You can still edit all of it and download it as Markdown or Word.
           </p>
         </div>
         <pre className="mt-4 max-h-[60vh] overflow-auto whitespace-pre-wrap border border-border bg-muted p-4 text-xs">
@@ -119,17 +125,19 @@ export function MarkdownPreview({
   }
   return (
     <div ref={previewRef} className={compact ? "print-area markdown-body w-full" : "print-area markdown-body mx-auto w-full max-w-[860px] px-7 pb-24 pt-6 lg:px-9"}>
-      <ReactMarkdown
-        remarkPlugins={previewRemarkPlugins}
-        remarkRehypeOptions={previewRemarkRehypeOptions}
-        rehypePlugins={previewRehypePlugins}
-        components={components}
-      >
-        {markdown}
-      </ReactMarkdown>
+      <LastAutoMermaidLine.Provider value={budget.lastAutoMermaidLine}>
+        <ReactMarkdown
+          remarkPlugins={previewRemarkPlugins}
+          remarkRehypeOptions={previewRemarkRehypeOptions}
+          rehypePlugins={previewRehypePlugins}
+          components={components}
+        >
+          {markdown}
+        </ReactMarkdown>
+      </LastAutoMermaidLine.Provider>
     </div>
   );
-}
+});
 
 function useMarkdownComponents(theme: "light" | "dark", assetUrls: Record<string, string>): Components {
   return useMemo(
@@ -139,7 +147,7 @@ function useMarkdownComponents(theme: "light" | "dark", assetUrls: Record<string
         const language = /language-(\w+)/.exec(className ?? "")?.[1]?.toLowerCase();
         const code = String(children).replace(/\n$/, "");
         if (language === "mermaid") {
-          return <MermaidDiagram key={`${theme}:${code}`} code={code} theme={theme} />;
+          return <MermaidDiagram key={`${theme}:${code}`} code={code} theme={theme} line={props.node?.position?.start.line ?? 0} />;
         }
         return (
           <code className={className} {...rest} style={{ overflow: "visible" }}>
@@ -304,9 +312,10 @@ function extractText(value: React.ReactNode): string {
   return "";
 }
 
-function MermaidDiagram({ code, theme }: { code: string; theme: "light" | "dark" }) {
+function MermaidDiagram({ code, theme, line }: { code: string; theme: "light" | "dark"; line: number }) {
   const [request, setRequest] = useState(0);
-  const autoRender = useMermaidAutoRender();
+  const lastAutoLine = useContext(LastAutoMermaidLine);
+  const autoRender = useMermaidAutoRender() && line <= lastAutoLine;
   const [renderState, setState] = useState<{ status: "idle" | "loading" | "ready" | "error"; svg?: string; error?: string }>({
     status: "idle",
   });
@@ -374,7 +383,7 @@ function MermaidDiagram({ code, theme }: { code: string; theme: "light" | "dark"
   }
   if (state.status === "error") {
     return (
-      <div className="not-prose my-5 border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
+      <div role="alert" className="not-prose my-5 border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-800 dark:text-red-300">
         <strong>Mermaid diagram could not be rendered.</strong>
         <pre className="mt-3 whitespace-pre-wrap text-xs">{state.error}</pre>
       </div>

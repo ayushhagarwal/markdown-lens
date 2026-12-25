@@ -12,6 +12,9 @@ describe("editor utilities", () => {
     expect(getDocumentTitle(markdown)).toBe("Release Notes");
     expect(toFileName(getDocumentTitle(markdown))).toBe("release-notes");
     expect(getDocumentStats(markdown)).toMatchObject({ words: 6, characters: markdown.length, minutes: 1 });
+    expect(getDocumentTitle("## Only a section\n\n```\n# not a title\n```\n\n# Real title\n\nMore")).toBe("Real title");
+    expect(getDocumentTitle("> # Quoted title\n")).toBe("Quoted title");
+    expect(getDocumentTitle("#hashtag\n\nText")).toBe("Untitled document");
     expect(getDocumentStats("")).toMatchObject({ words: 0, minutes: 0 });
   });
 

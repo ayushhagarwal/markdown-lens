@@ -100,6 +100,7 @@ export function DiffDialog({
   const [view, setView] = useState<ViewMode>(initialViewMode);
   const [ignoreWhitespace, setIgnoreWhitespace] = useState(false);
   const [collapse, setCollapse] = useState(true);
+  const [wrap, setWrap] = useState(true);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteDraft, setPasteDraft] = useState("");
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
@@ -114,7 +115,7 @@ export function DiffDialog({
   const rows = useMemo<DiffRow[]>(() => (view === "split" ? buildSideBySideRows(hunks) : buildUnifiedRows(hunks)), [hunks, view]);
   const items = useMemo<DisplayItem[]>(() => (collapse ? collapseUnchanged(rows, CONTEXT_LINES) : rows), [rows, collapse]);
   const maxColumns = useMemo(() => rows.reduce((max, row) => Math.max(max, rowColumns(row)), 0), [rows]);
-  const hasScrollbar = maxColumns > SCROLLBAR_MIN_CHARS;
+  const hasScrollbar = !wrap && maxColumns > SCROLLBAR_MIN_CHARS;
 
   // Per-diff UI state is keyed to `items` so it resets when sources or options change.
   const [expanded, setExpanded] = useState<{ key: DisplayItem[]; ids: ReadonlySet<string> }>({ key: items, ids: EMPTY_IDS });
@@ -148,6 +149,10 @@ export function DiffDialog({
     if (!target) return;
     pendingFocusRef.current = false;
     target.scrollIntoView({ block: "center" });
+    // Without wrapping, the changed words can be far to the right.
+    const scroller = scrollersRef.current[0];
+    const change = target.querySelector<HTMLElement>("ins, del");
+    if (scroller && change) scroller.scrollLeft = Math.max(0, change.offsetLeft - scroller.clientWidth / 3);
     target.focus({ preventScroll: true });
   }, [activeIndex, limit]);
 
@@ -231,7 +236,7 @@ export function DiffDialog({
   const spacerStyle: CSSProperties = { width: `calc(${maxColumns}ch + 1rem)` };
 
   return (
-    <DialogShell onClose={onClose} labelledBy={titleId} className="flex h-[min(92vh,60rem)] max-w-6xl flex-col overflow-hidden">
+    <DialogShell onClose={onClose} labelledBy={titleId} className="flex h-[min(92vh,60rem)] max-w-6xl flex-col overflow-hidden short:block short:h-auto short:overflow-y-auto">
       <div className="shrink-0 border-b border-border p-4 sm:px-5">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
@@ -272,6 +277,7 @@ export function DiffDialog({
           </div>
           <button type="button" aria-pressed={ignoreWhitespace} onClick={() => setIgnoreWhitespace((value) => !value)} className={cn(toolButton, ignoreWhitespace && pressedButton)}>Ignore whitespace</button>
           <button type="button" aria-pressed={collapse} onClick={() => setCollapse((value) => !value)} className={cn(toolButton, collapse && pressedButton)}>Collapse unchanged</button>
+          <button type="button" aria-pressed={wrap} onClick={() => setWrap((value) => !value)} className={cn(toolButton, wrap && pressedButton)}>Wrap lines</button>
           <button type="button" aria-expanded={pasteOpen} aria-controls={`${baseId}-paste`} onClick={() => setPasteOpen((value) => !value)} className={cn(toolButton, pasteOpen && pressedButton)}>
             <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />Paste text to compare
           </button>
@@ -347,7 +353,7 @@ export function DiffDialog({
           aria-label={`Differences between ${left.label} and ${right.label}`}
           tabIndex={0}
           onWheel={hasScrollbar ? handleWheel : undefined}
-          className={cn("relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-panel", focusRing, "focus-visible:ring-inset")}
+          className={cn("relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-panel short:h-[75dvh]", focusRing, "focus-visible:ring-inset")}
         >
           <div ref={tableWrapRef}>
             <table className="w-full table-fixed border-collapse font-mono text-xs leading-5">
@@ -385,7 +391,7 @@ export function DiffDialog({
                   </tr>
                 )}
               </thead>
-              <DiffBody items={display} limit={limit} anchors={anchors} activeIndex={activeIndex} shifted={hasScrollbar} columnCount={columnCount} onExpand={expand} />
+              <DiffBody items={display} limit={limit} anchors={anchors} activeIndex={activeIndex} wrap={wrap} shifted={hasScrollbar} columnCount={columnCount} onExpand={expand} />
             </table>
             {limit < display.length ? (
               <div className="flex items-center justify-center gap-3 border-t border-border bg-surface px-4 py-3 text-xs text-muted-foreground">
@@ -438,6 +444,7 @@ const DiffBody = memo(function DiffBody({
   limit,
   anchors,
   activeIndex,
+  wrap,
   shifted,
   columnCount,
   onExpand,
@@ -446,6 +453,7 @@ const DiffBody = memo(function DiffBody({
   limit: number;
   anchors: number[];
   activeIndex: number;
+  wrap: boolean;
   shifted: boolean;
   columnCount: number;
   onExpand: (id: string) => void;
@@ -478,15 +486,15 @@ const DiffBody = memo(function DiffBody({
         const rowClass = cn("scroll-my-12 focus:outline-solid focus:outline-2 focus:-outline-offset-2 focus:outline-ring", changeIndex !== undefined && changeIndex === activeIndex && "outline-solid outline-1 -outline-offset-1 outline-ring/60");
         return "left" in item ? (
           <tr key={index} className={rowClass} {...anchorProps}>
-            <SplitCells cell={item.left} side="before" changed={item.type === "delete" || item.type === "modify"} shifted={shifted} />
-            <SplitCells cell={item.right} side="after" changed={item.type === "insert" || item.type === "modify"} shifted={shifted} />
+            <SplitCells cell={item.left} side="before" changed={item.type === "delete" || item.type === "modify"} wrap={wrap} shifted={shifted} />
+            <SplitCells cell={item.right} side="after" changed={item.type === "insert" || item.type === "modify"} wrap={wrap} shifted={shifted} />
           </tr>
         ) : (
           <tr key={index} className={cn(rowClass, item.type === "insert" && "bg-accent/10", item.type === "delete" && "bg-danger/10")} {...anchorProps}>
             <td className={lineNumberCell}>{item.oldLineNumber ?? ""}</td>
             <td className={lineNumberCell}>{item.newLineNumber ?? ""}</td>
             <ChangeMark type={item.type === "equal" ? null : item.type} />
-            <TextCell text={item.text} segments={item.segments} type={item.type === "equal" ? null : item.type} noNewlineAtEnd={item.noNewlineAtEnd} shifted={shifted} />
+            <TextCell text={item.text} segments={item.segments} type={item.type === "equal" ? null : item.type} noNewlineAtEnd={item.noNewlineAtEnd} wrap={wrap} shifted={shifted} />
           </tr>
         );
       })}
@@ -496,7 +504,7 @@ const DiffBody = memo(function DiffBody({
 
 const lineNumberCell = "select-none overflow-hidden whitespace-nowrap pr-2 text-right align-top tabular-nums text-muted-foreground";
 
-function SplitCells({ cell, side, changed, shifted }: { cell: DiffLineCell | null; side: "before" | "after"; changed: boolean; shifted: boolean }) {
+function SplitCells({ cell, side, changed, wrap, shifted }: { cell: DiffLineCell | null; side: "before" | "after"; changed: boolean; wrap: boolean; shifted: boolean }) {
   const type = changed ? (side === "before" ? "delete" : "insert") : null;
   const tint = type === "delete" ? "bg-danger/10" : type === "insert" ? "bg-accent/10" : null;
   const divider = side === "after" && "border-l border-border";
@@ -513,7 +521,7 @@ function SplitCells({ cell, side, changed, shifted }: { cell: DiffLineCell | nul
     <>
       <td className={cn(lineNumberCell, divider, tint)}>{cell.lineNumber}</td>
       <ChangeMark type={type} className={tint ?? undefined} />
-      <TextCell text={cell.text} segments={cell.segments} type={type} noNewlineAtEnd={cell.noNewlineAtEnd} shifted={shifted} className={tint ?? undefined} />
+      <TextCell text={cell.text} segments={cell.segments} type={type} noNewlineAtEnd={cell.noNewlineAtEnd} wrap={wrap} shifted={shifted} className={tint ?? undefined} />
     </>
   );
 }
@@ -528,10 +536,10 @@ function ChangeMark({ type, className }: { type: "insert" | "delete" | null; cla
   );
 }
 
-function TextCell({ text, segments, type, noNewlineAtEnd, shifted, className }: { text: string; segments?: DiffSegment[]; type: "insert" | "delete" | null; noNewlineAtEnd?: boolean; shifted: boolean; className?: string }) {
+function TextCell({ text, segments, type, noNewlineAtEnd, wrap, shifted, className }: { text: string; segments?: DiffSegment[]; type: "insert" | "delete" | null; noNewlineAtEnd?: boolean; wrap: boolean; shifted: boolean; className?: string }) {
   return (
     <td className={cn("overflow-hidden px-2 align-top", className)}>
-      <span className={cn("inline-block whitespace-pre text-foreground tab-4", shifted && shiftedText)}>
+      <span className={cn("inline-block text-foreground tab-4", wrap ? "whitespace-pre-wrap wrap-anywhere" : "relative whitespace-pre", shifted && shiftedText)}>
         {segments && type
           ? segments.map((segment, index) => {
               if (!segment.changed) return <span key={index}>{segment.text}</span>;

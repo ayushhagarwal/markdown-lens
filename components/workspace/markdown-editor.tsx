@@ -1,15 +1,16 @@
 "use client";
 
-import { memo, useCallback, useMemo, useRef } from "react";
-import CodeMirror from "@uiw/react-codemirror";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { ExternalChange, useCodeMirror } from "@uiw/react-codemirror";
 import { markdown as markdownLanguage } from "@codemirror/lang-markdown";
-import { isolateHistory } from "@codemirror/commands";
+import { history, isolateHistory } from "@codemirror/commands";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { getSearchQuery, openSearchPanel } from "@codemirror/search";
-import { Prec, type Extension } from "@codemirror/state";
-import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { Compartment, Prec, type Extension } from "@codemirror/state";
+import { EditorView, keymap, ViewPlugin, type Command, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { clipboardImageFiles } from "@/lib/clipboard-images";
+import { insertLink, toggleInlineFormat, wrapSelection, type InlineFormat } from "@/lib/editor-formatting";
 import { clipboardHtmlToMarkdown, fitPastedMarkdown, formattedClipboardHtml } from "@/lib/smart-paste";
 
 const MAX_COUNTED_MATCHES = 10_000;
@@ -21,7 +22,22 @@ const BASIC_SETUP = {
   bracketMatching: true,
   autocompletion: false,
   searchKeymap: true,
+  // Added below in a compartment, so each document starts with its own undo history.
+  history: false,
 };
+const undoHistory = new Compartment();
+
+/** Shows another document: its text, the cursor at the start and nothing to undo. */
+function loadDocument(view: EditorView, text: string) {
+  view.dispatch({ effects: undoHistory.reconfigure([]) });
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: text },
+    selection: { anchor: 0 },
+    annotations: ExternalChange.of(true),
+  });
+  view.dispatch({ effects: undoHistory.reconfigure(history()) });
+  view.scrollDOM.scrollTo(0, 0);
+}
 
 /**
  * Brand-aligned Markdown token colors. Uses theme CSS variables so one style
@@ -39,6 +55,41 @@ const markdownHighlightStyle = HighlightStyle.define([
   { tag: tags.quote, color: "hsl(var(--muted-foreground))", fontStyle: "italic" },
 ]);
 const markdownHighlighting = Prec.highest(syntaxHighlighting(markdownHighlightStyle));
+
+export type FormatCommand = InlineFormat | "link";
+
+function runFormat(view: EditorView, format: FormatCommand) {
+  if (view.state.readOnly) return false;
+  view.dispatch(format === "link" ? insertLink(view.state) : toggleInlineFormat(view.state, format));
+  return true;
+}
+
+const formatCommand = (format: FormatCommand): Command => (view) => runFormat(view, format);
+
+/** Goes before the default keys, where Mod-i selects the paragraph around the cursor. */
+const formatting = Prec.high([
+  keymap.of([
+    { key: "Mod-b", run: formatCommand("bold"), preventDefault: true },
+    { key: "Mod-i", run: formatCommand("italic"), preventDefault: true },
+    { key: "Mod-e", run: formatCommand("code"), preventDefault: true },
+    { key: "Mod-Shift-x", run: formatCommand("strikethrough"), preventDefault: true },
+    { key: "Mod-Shift-k", run: formatCommand("link"), preventDefault: true },
+  ]),
+  EditorView.inputHandler.of((view, from, to, text) => {
+    const { main } = view.state.selection;
+    if (from !== main.from || to !== main.to) return false;
+    const wrap = wrapSelection(view.state, text);
+    if (wrap) view.dispatch(wrap);
+    return wrap !== null;
+  }),
+]);
+
+/** Id of the text that explains how the keyboard leaves the editor. */
+const EDITOR_KEYBOARD_HINT_ID = "markdown-editor-keyboard-hint";
+const accessibleName = EditorView.contentAttributes.of({
+  "aria-label": "Markdown editor",
+  "aria-describedby": EDITOR_KEYBOARD_HINT_ID,
+});
 
 class SearchMatchStatus {
   private timer: number | null = null;
@@ -160,6 +211,7 @@ export type MarkdownEditorActions = {
   revealLine: (line: number) => void;
   moveCursorToLine: (line: number) => void;
   insertText: (text: string) => void;
+  format: (format: FormatCommand) => void;
   /** Pastes formatted content as Markdown; false when the clipboard has none. */
   pasteFormatted: (data: DataTransfer) => boolean;
   scrollElement: () => HTMLElement;
@@ -174,6 +226,7 @@ export type MarkdownEditorActions = {
 
 export const MarkdownEditor = memo(function MarkdownEditor({
   value,
+  session,
   theme,
   fontSize,
   lineWrap,
@@ -185,12 +238,15 @@ export const MarkdownEditor = memo(function MarkdownEditor({
   onReady,
 }: {
   value: string;
+  /** Changes when `value` is a different document rather than an edit to the one shown. */
+  session: number;
   theme: "light" | "dark";
   fontSize: number;
   lineWrap: boolean;
   /** Additional CodeMirror extensions. Pass a stable array; a new identity reconfigures the editor. */
   extraExtensions?: readonly Extension[];
-  onChange: (value: string) => void;
+  /** `session` is the one the editor showed when the text was typed. */
+  onChange: (value: string, session: number) => void;
   onCursorChange: (position: { line: number; column: number }) => void;
   onPasteImages: (files: File[]) => Promise<string[]>;
   /** Called after formatted content was pasted as Markdown. */
@@ -199,19 +255,62 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 }) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const viewRef = useRef<EditorView | null>(null);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const shownSession = useRef(session);
+  /** Typed text the parent has not passed back as `value` yet. */
+  const unseenEdits = useRef<string[]>([]);
   // One identity, so a new `onChange` does not reconfigure the editor.
-  const handleChange = useCallback((next: string) => onChangeRef.current(next), []);
+  const handleChange = useCallback((next: string) => {
+    unseenEdits.current.push(next);
+    onChangeRef.current(next, shownSession.current);
+  }, []);
+  // The library's own `value` sync waits for a pause in typing, during which the editor would
+  // still show, and report edits to, the document the parent has already left.
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    const switched = shownSession.current !== session;
+    shownSession.current = session;
+    if (switched) {
+      unseenEdits.current = [];
+      if (view) loadDocument(view, value);
+      return;
+    }
+    if (!view || value === view.state.doc.toString()) {
+      unseenEdits.current = [];
+      return;
+    }
+    const seen = unseenEdits.current.indexOf(value);
+    if (seen >= 0) {
+      // An earlier edit of ours coming back; newer ones are on their way.
+      unseenEdits.current.splice(0, seen + 1);
+      return;
+    }
+    unseenEdits.current = [];
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: value },
+      annotations: ExternalChange.of(true),
+    });
+  }, [session, value]);
   const onPasteImagesRef = useRef(onPasteImages);
   onPasteImagesRef.current = onPasteImages;
   const onPasteConvertedRef = useRef(onPasteConverted);
   onPasteConvertedRef.current = onPasteConverted;
+  /** Where images that are still being saved will go. */
+  const pasteTargets = useRef(new Set<{ from: number; to: number }>());
   const handleUpdate = useCallback(
     (update: ViewUpdate) => {
+      if (update.docChanged) {
+        for (const target of pasteTargets.current) {
+          const from = update.changes.mapPos(target.from, -1);
+          // Text typed over the pasted-on selection stays, so the image goes in front of it.
+          target.to = update.changes.touchesRange(target.from, target.to) ? from : update.changes.mapPos(target.to, -1);
+          target.from = from;
+        }
+      }
       // onCursorChange must not re-render the workspace (see CursorStatus); it runs on every move.
       if (!update.selectionSet && !update.docChanged) return;
-      // The workspace mounts a desktop and a mobile editor and syncs text into both; only the
-      // one being used may report, or the hidden one's cursor (left at 1:1) wins every keystroke.
-      if (!update.view.hasFocus) return;
       const head = update.state.selection.main.head;
       const line = update.state.doc.lineAt(head);
       onCursorChange({ line: line.number, column: head - line.from + 1 });
@@ -220,10 +319,13 @@ export const MarkdownEditor = memo(function MarkdownEditor({
   );
   const extensions = useMemo(
     () => [
+      undoHistory.of(history()),
       markdownLanguage(),
       markdownHighlighting,
       ...(lineWrap ? [EditorView.lineWrapping] : []),
       searchMatchStatus,
+      formatting,
+      accessibleName,
       ...(extraExtensions ?? []),
       EditorView.domEventHandlers({
         paste(event, view) {
@@ -235,14 +337,20 @@ export const MarkdownEditor = memo(function MarkdownEditor({
           const files = clipboardImageFiles(event.clipboardData);
           if (!files.length) return false;
           event.preventDefault();
-          const insertAt = view.state.selection.main;
-          void onPasteImagesRef.current(files).then((snippets) => {
-            if (!snippets.length) return;
+          const { from, to } = view.state.selection.main;
+          const insertAt = { from, to };
+          pasteTargets.current.add(insertAt);
+          const pastedInto = shownSession.current;
+          void onPasteImagesRef.current(files).finally(() => pasteTargets.current.delete(insertAt)).then((snippets) => {
+            // Another document is open by now: its text must not get this one's image.
+            if (!snippets.length || shownSession.current !== pastedInto) return;
             const needsBreak = insertAt.from > 0 && view.state.sliceDoc(insertAt.from - 1, insertAt.from) !== "\n";
             const text = `${needsBreak ? "\n" : ""}${snippets.join("\n")}\n`;
+            const selected = view.state.selection.main;
+            const caretStayed = selected.from === insertAt.from && selected.to === insertAt.to;
             view.dispatch({
               changes: { from: insertAt.from, to: insertAt.to, insert: text },
-              selection: { anchor: insertAt.from + text.length },
+              selection: caretStayed ? { anchor: insertAt.from + text.length } : undefined,
             });
           });
           return true;
@@ -297,82 +405,91 @@ export const MarkdownEditor = memo(function MarkdownEditor({
     [extraExtensions, fontSize, lineWrap],
   );
 
+  const { setContainer } = useCodeMirror({
+    height: "100%",
+    theme: theme === "dark" ? "dark" : "light",
+    extensions,
+    basicSetup: BASIC_SETUP,
+    onChange: handleChange,
+    onCreateEditor: (view) => {
+      viewRef.current = view;
+      loadDocument(view, valueRef.current);
+      const lineAt = (lineNumber: number) => view.state.doc.line(Math.min(Math.max(1, lineNumber), view.state.doc.lines));
+      const actions: MarkdownEditorActions = {
+        focus: () => view.focus(),
+        openSearch: () => void openSearchPanel(view),
+        revealLine(lineNumber) {
+          const line = lineAt(lineNumber);
+          view.dispatch({ effects: EditorView.scrollIntoView(line.from, { y: "start" }) });
+        },
+        moveCursorToLine(lineNumber) {
+          const line = lineAt(lineNumber);
+          view.dispatch({
+            selection: { anchor: line.from },
+            effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+          });
+          onCursorChange({ line: line.number, column: 1 });
+          view.focus();
+        },
+        insertText(text) {
+          const range = view.state.selection.main;
+          view.dispatch({
+            changes: { from: range.from, to: range.to, insert: text },
+            selection: { anchor: range.from + text.length },
+          });
+          view.focus();
+        },
+        format(format) {
+          runFormat(view, format);
+          view.focus();
+        },
+        pasteFormatted(data) {
+          const handled = pasteFormatted(view, data, (revert) => onPasteConvertedRef.current(revert));
+          if (handled) view.focus();
+          return handled;
+        },
+        scrollElement: () => view.scrollDOM,
+        view: () => view,
+        cursorOffset: () => view.state.selection.main.head,
+        replaceRange(from, to, text) {
+          view.dispatch({
+            changes: { from, to, insert: text },
+            selection: { anchor: from + text.length },
+            scrollIntoView: true,
+          });
+          view.focus();
+        },
+        replaceDocument(text) {
+          const current = view.state.doc.toString();
+          if (current === text) return;
+          const lineNumber = view.state.doc.lineAt(view.state.selection.main.head).number;
+          view.dispatch({ changes: { from: 0, to: current.length, insert: text } });
+          const line = view.state.doc.line(Math.min(lineNumber, view.state.doc.lines));
+          view.dispatch({ selection: { anchor: line.from }, scrollIntoView: true });
+          view.focus();
+        },
+      };
+      const publish = () => {
+        if (!view.scrollDOM.isConnected) return;
+        if (view.scrollDOM.clientHeight === 0) return;
+        onReady(actions);
+      };
+      publish();
+      const observer = new ResizeObserver(publish);
+      observer.observe(view.scrollDOM);
+    },
+    onUpdate: handleUpdate,
+  });
+
   return (
-    <CodeMirror
-      value={value}
-      height="100%"
-      theme={theme === "dark" ? "dark" : "light"}
-      extensions={extensions}
-      basicSetup={BASIC_SETUP}
-      onChange={handleChange}
-      onCreateEditor={(view) => {
-        const lineAt = (lineNumber: number) => view.state.doc.line(Math.min(Math.max(1, lineNumber), view.state.doc.lines));
-        const actions: MarkdownEditorActions = {
-          focus: () => view.focus(),
-          openSearch: () => void openSearchPanel(view),
-          revealLine(lineNumber) {
-            const line = lineAt(lineNumber);
-            view.dispatch({ effects: EditorView.scrollIntoView(line.from, { y: "start" }) });
-          },
-          moveCursorToLine(lineNumber) {
-            const line = lineAt(lineNumber);
-            view.dispatch({
-              selection: { anchor: line.from },
-              effects: EditorView.scrollIntoView(line.from, { y: "center" }),
-            });
-            onCursorChange({ line: line.number, column: 1 });
-            view.focus();
-          },
-          insertText(text) {
-            const range = view.state.selection.main;
-            view.dispatch({
-              changes: { from: range.from, to: range.to, insert: text },
-              selection: { anchor: range.from + text.length },
-            });
-            view.focus();
-          },
-          pasteFormatted(data) {
-            const handled = pasteFormatted(view, data, (revert) => onPasteConvertedRef.current(revert));
-            if (handled) view.focus();
-            return handled;
-          },
-          scrollElement: () => view.scrollDOM,
-          view: () => view,
-          cursorOffset: () => view.state.selection.main.head,
-          replaceRange(from, to, text) {
-            view.dispatch({
-              changes: { from, to, insert: text },
-              selection: { anchor: from + text.length },
-              scrollIntoView: true,
-            });
-            view.focus();
-          },
-          replaceDocument(text) {
-            const current = view.state.doc.toString();
-            if (current === text) return;
-            const lineNumber = view.state.doc.lineAt(view.state.selection.main.head).number;
-            view.dispatch({ changes: { from: 0, to: current.length, insert: text } });
-            const line = view.state.doc.line(Math.min(lineNumber, view.state.doc.lines));
-            view.dispatch({ selection: { anchor: line.from }, scrollIntoView: true });
-            view.focus();
-          },
-        };
-        const publish = () => {
-          if (!view.scrollDOM.isConnected) return;
-          if (view.scrollDOM.clientHeight === 0) return;
-          onReady(actions);
-        };
-        publish();
-        const observer = new ResizeObserver(publish);
-        observer.observe(view.scrollDOM);
-      }}
-      onUpdate={handleUpdate}
-      aria-label="Markdown editor"
-      className="h-full overflow-hidden"
-    />
+    <>
+      <p id={EDITOR_KEYBOARD_HINT_ID} hidden>Tab indents. To leave the editor, press Escape, then Tab.</p>
+      <div ref={setContainer} className={`cm-theme-${theme} h-full overflow-hidden`} />
+    </>
   );
 }, (previous, next) =>
   previous.value === next.value &&
+  previous.session === next.session &&
   previous.theme === next.theme &&
   previous.fontSize === next.fontSize &&
   previous.lineWrap === next.lineWrap &&

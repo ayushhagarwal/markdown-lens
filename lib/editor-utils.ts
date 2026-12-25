@@ -13,8 +13,20 @@ import { blobToDataUrl } from "@/lib/bytes";
 
 export type DocumentHeading = { level: number; text: string; id: string; line: number };
 
+/** Lines that can be a level 1 heading, also inside quotes and lists. */
+const TITLE_CANDIDATE = /^[ \t>*+\-\d.)]*#[ \t]+\S.*$|^[ \t>]*=+[ \t]*$/gm;
+const MAX_TITLE_CANDIDATES = 50;
+
 export function getDocumentTitle(markdown: string) {
-  return getDocumentHeadings(markdown).find((heading) => heading.level === 1)?.text || "Untitled document";
+  // Later text cannot change a heading, so parsing stops at the first one instead of the end.
+  let candidates = 0;
+  for (const match of markdown.matchAll(TITLE_CANDIDATE)) {
+    candidates += 1;
+    if (candidates > MAX_TITLE_CANDIDATES) break;
+    const heading = getDocumentHeadings(markdown.slice(0, match.index + match[0].length)).find(({ level }) => level === 1);
+    if (heading?.text) return heading.text;
+  }
+  return "Untitled document";
 }
 
 export function getDocumentStats(markdown: string) {

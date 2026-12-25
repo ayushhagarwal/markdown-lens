@@ -42,6 +42,7 @@ import {
   type TableAlignment,
   type TableModel,
 } from "@/lib/markdown-table";
+import { isApplePlatform } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
 const focusRing = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
@@ -175,10 +176,7 @@ export function TableEditorDialog({
           if (position.row === 0 && position.column === 0) return;
           target = position.column > 0 ? { row: position.row, column: position.column - 1 } : { row: position.row - 1, column: columns - 1 };
         } else if (isLastCell) {
-          event.preventDefault();
-          event.stopPropagation();
-          addRow(false);
-          requestFocus({ row: gridRows, column: 0 });
+          // Tab goes on to the buttons below; Enter adds a row.
           return;
         } else {
           target = position.column < columns - 1 ? { row: position.row, column: position.column + 1 } : { row: position.row + 1, column: 0 };
@@ -254,13 +252,13 @@ export function TableEditorDialog({
       labelledBy={titleId}
       describedBy="table-editor-description"
       dismissOnBackdrop={false}
-      className="flex max-h-[min(92vh,56rem)] max-w-5xl flex-col overflow-hidden"
+      className="flex max-h-[min(92vh,56rem)] max-w-5xl flex-col overflow-hidden short:block short:max-h-full short:overflow-y-auto"
     >
-      <div className="flex items-start justify-between gap-4 px-6 pb-3 pt-5">
+      <div className="flex items-start justify-between gap-4 px-6 pb-3 pt-5 max-sm:px-4">
         <div className="min-w-0">
           <h2 id={titleId} className="text-lg font-semibold tracking-[-0.02em]">{mode === "edit" ? "Edit table" : "Insert table"}</h2>
           <p id="table-editor-description" className="mt-1 text-sm leading-6 text-muted-foreground">
-            Tab and Enter move between cells. Paste cells from Excel, Google Sheets, or Numbers into any cell.
+            Tab and Enter move between cells. Enter in the last row adds a row, and {isApplePlatform() ? "⌘" : "Ctrl+"}Enter {mode === "edit" ? "updates" : "inserts"} the table. Paste cells from Excel, Google Sheets, or Numbers into any cell.
           </p>
         </div>
         <button type="button" aria-label="Close table editor" title="Close table editor" onClick={onClose} className={cn(toolButton, "-mr-2 h-9 w-9 rounded-lg")}>
@@ -269,7 +267,7 @@ export function TableEditorDialog({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-y border-border bg-surface px-4 py-2" role="toolbar" aria-label="Table tools">
-        <div className="flex items-center gap-0.5" role="group" aria-label={`Column ${activeColumn + 1} tools`}>
+        <div className="flex min-w-0 flex-wrap items-center gap-0.5" role="group" aria-label={`Column ${activeColumn + 1} tools`}>
           <span className="mr-1 text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Col {activeColumn + 1}</span>
           {alignmentButtons.map((item) => (
             <ToolButton
@@ -290,7 +288,7 @@ export function TableEditorDialog({
           <ToolButton icon={Trash2} label={`Delete ${columnLabel}`} disabled={columns <= 1} onClick={() => update((current) => deleteColumn(current, activeColumn), { row: activeRow, column: Math.max(0, Math.min(activeColumn, columns - 2)) })} />
         </div>
         <span aria-hidden="true" className="hidden h-5 w-px bg-border sm:block" />
-        <div className="flex items-center gap-0.5" role="group" aria-label={`${activeRow === 0 ? "Header row" : `Row ${activeRow}`} tools`}>
+        <div className="flex min-w-0 flex-wrap items-center gap-0.5" role="group" aria-label={`${activeRow === 0 ? "Header row" : `Row ${activeRow}`} tools`}>
           <span className="mr-1 text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">{activeRow === 0 ? "Header" : `Row ${activeRow}`}</span>
           <ToolButton icon={BetweenHorizontalStart} label={`Insert row above ${rowLabel}`} disabled={activeRow === 0} onClick={() => update((current) => insertRow(current, bodyIndex), { row: activeRow, column: activeColumn })} />
           <ToolButton icon={BetweenHorizontalEnd} label={`Insert row below ${rowLabel}`} onClick={() => update((current) => insertRow(current, bodyIndex + 1), { row: activeRow + 1, column: activeColumn })} />
@@ -298,7 +296,7 @@ export function TableEditorDialog({
           <ToolButton icon={ArrowDown} label={`Move ${rowLabel} down`} disabled={activeRow === 0 || activeRow >= gridRows - 1} onClick={() => update((current) => moveRow(current, bodyIndex, bodyIndex + 1), { row: activeRow + 1, column: activeColumn })} />
           <ToolButton icon={Trash2} label={`Delete ${rowLabel}`} disabled={activeRow === 0} onClick={() => update((current) => deleteRow(current, bodyIndex), { row: Math.min(activeRow, gridRows - 2), column: activeColumn })} />
         </div>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1">
           <button type="button" className={textButton} onClick={() => addRow()}><Plus aria-hidden="true" className="h-3.5 w-3.5 text-accent" />Add row</button>
           <button type="button" className={textButton} onClick={addColumn}><Plus aria-hidden="true" className="h-3.5 w-3.5 text-accent" />Add column</button>
           <button type="button" className={cn(textButton, pasteOpen && "bg-accent-soft text-accent hover:bg-accent-soft")} aria-expanded={pasteOpen} aria-controls="table-editor-paste" onClick={() => { setPasteOpen((open) => !open); setPasteError(""); }}>
@@ -331,7 +329,7 @@ export function TableEditorDialog({
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-auto bg-panel" role="region" aria-label="Table cells">
+      <div className="min-h-0 flex-1 overflow-auto bg-panel short:max-h-[70dvh]" role="region" aria-label="Table cells">
         <table className="w-max min-w-full border-separate border-spacing-0 text-sm">
           <thead>
             <tr>
@@ -393,7 +391,7 @@ export function TableEditorDialog({
         ) : null}
       </div>
 
-      <div className="flex items-center justify-between gap-3 border-t border-border px-6 py-4">
+      <div className="flex items-center justify-between gap-3 border-t border-border px-6 py-4 max-sm:px-4 max-sm:py-3">
         <p className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
           {columns} {columns === 1 ? "column" : "columns"} × {table.rows.length} {table.rows.length === 1 ? "row" : "rows"}
         </p>

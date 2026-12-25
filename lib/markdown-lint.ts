@@ -528,6 +528,11 @@ export function lintMarkdown(markdown: string, options: MarkdownLintOptions = {}
     }
   }
 
+  function hasNestedLines(line: ScannedLine, item: ListItemInfo) {
+    const next = lines.slice(line.index + 1).find(({ kind }) => kind !== "blank");
+    return next !== undefined && next.quoteDepth === line.quoteDepth && next.indent >= line.indent + item.markerEnd - item.markerStart;
+  }
+
   function checkList(items: { line: ScannedLine; item: ListItemInfo }[]) {
     const first = items[0].item;
     if (!first.ordered) {
@@ -549,12 +554,14 @@ export function lintMarkdown(markdown: string, options: MarkdownLintOptions = {}
       if (item.number === expected) return;
       const from = line.from + line.prefix + item.markerStart;
       const to = line.from + line.prefix + item.markerEnd - 1;
-      report("ordered-list-numbering", line, from, to + 1, `List item is numbered ${item.number}; expected ${expected}.`, {
+      // A longer number needs its nested lines indented too, which only Format document does.
+      const safe = String(expected).length <= to - from || !hasNestedLines(line, item);
+      report("ordered-list-numbering", line, from, to + 1, `List item is numbered ${item.number}; expected ${expected}.`, safe ? {
         from,
         to,
         insert: String(expected),
         label: `Renumber to ${expected}`,
-      });
+      } : undefined);
     });
   }
 }

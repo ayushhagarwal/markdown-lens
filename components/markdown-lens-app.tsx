@@ -1,10 +1,9 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import Link from "next/link";
+import { flushSync } from "react-dom";
 import {
   useCallback,
-  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -62,7 +61,7 @@ import { documentListEmptyState } from "@/lib/document-list";
 import { documentMatchSnippet } from "@/lib/document-search";
 import { applyTheme, type Theme } from "@/lib/apply-theme";
 import { filterCommands } from "@/lib/command-search";
-import { DOCUMENT_VERSION_INTERVAL_MS, MAX_DOCUMENT_VERSIONS, versionTimeLabel } from "@/lib/document-versions";
+import { DOCUMENT_VERSION_INTERVAL_MS, versionTimeLabel } from "@/lib/document-versions";
 import { activeHeadingId, pairedScrollOffset } from "@/lib/scroll-sync";
 import { addPendingImports, consumePendingExample, consumePendingImports } from "@/lib/pending-import";
 import { createSamplePdfFile } from "@/lib/sample-pdf";
@@ -87,21 +86,13 @@ import { recordConversionAndShouldAsk, recordExportAndShouldAsk, resolveStarProm
 import { siteConfig } from "@/lib/site";
 import {
   addDocument,
-  copyDocument,
-  DocumentConflictError,
   duplicateDocument,
   getDocumentAssets,
+  describeWorkspaceImport,
   importWorkspace,
   initializeWorkspace,
   listDocumentVersions,
   listDocuments,
-  moveDocumentToTrash,
-  permanentlyDeleteDocument,
-  putAssets,
-  recordDocumentVersion,
-  restoreDocument,
-  saveDocument,
-  subscribeToWorkspaceChanges,
   subscribeToWorkspaceStorage,
   type WorkspaceStorageStatus,
 } from "@/lib/workspace/db";
@@ -112,20 +103,25 @@ import {
   type DocumentVersion,
 } from "@/lib/workspace/types";
 import type { AiPart } from "@/lib/ai-export";
-import type { MarkdownEditorActions, RevertPaste } from "@/components/workspace/markdown-editor";
+import type { FormatCommand, MarkdownEditorActions, RevertPaste } from "@/components/workspace/markdown-editor";
 import { parseWorkspaceBackupFile } from "@/lib/workspace/backup-validation";
 import {
   downloadBlob,
   getDocumentHeadings,
   getDocumentStats,
-  getDocumentTitle,
   toFileName,
 } from "@/lib/editor-utils";
+import { countWordsBounded } from "@/lib/markdown-limits";
+import { isApplePlatform } from "@/lib/platform";
 import { converterCapabilities } from "@/lib/converters/registry";
 import type { ConversionResult } from "@/lib/converters/types";
 import { assessShareLink } from "@/lib/share-state";
+import { lazyComponent } from "@/components/workspace/lazy-component";
 import { ServiceWorkerRegister } from "@/components/workspace/service-worker-register";
 import { FolderPanel } from "@/components/workspace/folder-panel";
+import { useDocumentDrafts } from "@/components/workspace/use-document-drafts";
+import { useCompactLayout } from "@/components/workspace/use-compact-layout";
+import { usePreviewMarkdown } from "@/components/workspace/use-preview-markdown";
 import { useLocalFiles } from "@/components/workspace/use-local-files";
 import { slashMenuExtension } from "@/components/workspace/editor-slash-menu";
 import { fixAllMarkdownIssues, formatMarkdownDocument, markdownLintExtension } from "@/components/workspace/editor-lint";
@@ -146,35 +142,34 @@ import { readLocalPreference, removeLocalPreference, writeLocalPreference } from
 import type { DiffSource } from "@/components/workspace/diff-dialog";
 import { findTableAt, type TableModel } from "@/lib/markdown-table";
 import type { PdfSettings } from "@/lib/export/print-pdf";
-import { pickVisiblePreview } from "@/lib/export/visible-preview";
 import { isSafeImageAssetMimeType } from "@/lib/asset-mime";
 
-const MarkdownEditor = dynamic(
+const MarkdownEditor = lazyComponent(
   () => import("@/components/workspace/markdown-editor").then((module) => module.MarkdownEditor),
-  { ssr: false, loading: () => <PanelLoading label="Loading editor" /> },
+  { loading: <PanelLoading label="Loading editor" />, failed: <PanelLoadFailed label="editor" /> },
 );
-const TableEditorDialog = dynamic(
+const TableEditorDialog = lazyComponent(
   () => import("@/components/workspace/table-editor-dialog").then((module) => module.TableEditorDialog),
-  { ssr: false },
 );
-const DiffDialog = dynamic(
+const DiffDialog = lazyComponent(
   () => import("@/components/workspace/diff-dialog").then((module) => module.DiffDialog),
-  { ssr: false },
 );
-const PdfExportDialog = dynamic(
+const PdfExportDialog = lazyComponent(
   () => import("@/components/workspace/pdf-export-dialog").then((module) => module.PdfExportDialog),
-  { ssr: false },
 );
-const AiExportDialog = dynamic(
+const AiExportDialog = lazyComponent(
   () => import("@/components/workspace/ai-export-dialog").then((module) => module.AiExportDialog),
-  { ssr: false },
 );
-const MarkdownPreview = dynamic(
+const MarkdownPreview = lazyComponent(
   () => import("@/components/workspace/markdown-preview").then((module) => module.MarkdownPreview),
-  { ssr: false, loading: () => <PanelLoading label="Loading preview" /> },
+  { loading: <PanelLoading label="Loading preview" />, failed: <PanelLoadFailed label="preview" /> },
 );
 
-type SaveState = "saved" | "saving" | "error";
+/** Downloads the dialogs ahead of time, so they open offline and after an update. */
+async function preloadDialogs() {
+  await Promise.allSettled([TableEditorDialog, DiffDialog, PdfExportDialog, AiExportDialog].map((dialog) => dialog.preload()));
+}
+
 type MobilePane = "documents" | "editor" | "preview" | "outline";
 
 const MOBILE_PANES: { id: MobilePane; label: string; icon: typeof FileText }[] = [
@@ -255,12 +250,8 @@ function noticeKey(notice: ToastNotice) {
   return key;
 }
 
-function isApplePlatform() {
-  return (
-    typeof navigator !== "undefined" &&
-    /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
-  );
-}
+/** Tools that work on the text in the editor. */
+const EDITOR_TOOLS: ReadonlySet<EditorToolId> = new Set<EditorToolId>(["table", "find"]);
 
 function commandModPrefix(apple = isApplePlatform()) {
   return apple ? "⌘" : "Ctrl+";
@@ -268,11 +259,7 @@ function commandModPrefix(apple = isApplePlatform()) {
 
 export function MarkdownLensApp() {
   const [theme, setTheme] = useState<Theme>("dark");
-  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [markdown, setMarkdown] = useState("");
   const [ready, setReady] = useState(false);
-  const [saveState, setSaveState] = useState<SaveState>("saved");
   const [documentSearch, setDocumentSearch] = useState("");
   const [renameTarget, setRenameTarget] = useState<DocumentRecord | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -283,7 +270,6 @@ export function MarkdownLensApp() {
   const [focusMode, setFocusMode] = useState(false);
   const [editorFontSize, setEditorFontSize] = useState<(typeof EDITOR_FONT_SIZES)[number]>(13.5);
   const [lineWrap, setLineWrap] = useState(true);
-  const [versions, setVersions] = useState<readonly DocumentVersion[]>([]);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [tableEditor, setTableEditor] = useState<TableEditorState | null>(null);
   const [diffState, setDiffState] = useState<DiffState | null>(null);
@@ -318,8 +304,9 @@ export function MarkdownLensApp() {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [online, setOnline] = useState(true);
   const previewRef = useRef<HTMLDivElement>(null);
-  const mobilePreviewRef = useRef<HTMLDivElement>(null);
   const centralRef = useRef<HTMLDivElement>(null);
+  const documentListRef = useRef<HTMLDivElement>(null);
+  const documentSearchRef = useRef<HTMLInputElement>(null);
   const exportToggleRef = useRef<HTMLButtonElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -354,19 +341,36 @@ export function MarkdownLensApp() {
       },
     });
   }, []);
-  const persistActiveDraftRef = useRef<(() => Promise<DocumentRecord | null | undefined>) | null>(null);
-  /** A copy just made to keep this tab's edits after a cross-tab conflict; the editor already shows its text. */
-  const conflictCopyIdRef = useRef<string | null>(null);
-  /** Latest editor text and active record, for handlers that outlive a render. */
-  const latestDraftRef = useRef<{ markdown: string; activeDocument: DocumentRecord | undefined }>({
-    markdown: "",
-    activeDocument: undefined,
-  });
   const importFilesRef = useRef<(files: File[]) => Promise<void>>(async () => undefined);
   const readyRef = useRef(false);
   const themeExplicit = useRef(false);
+  const {
+    documents,
+    setDocuments,
+    activeId,
+    activeDocument,
+    markdown,
+    editorSession,
+    saveState,
+    versions,
+    setVersions,
+    persistActiveDraft,
+    openInEditor,
+    openNewDocument,
+    createDocument,
+    updateMarkdown,
+    refreshDocuments,
+    renameDocumentTo,
+    trashDocument,
+    untrashDocument,
+    deleteDocument,
+    addAssets,
+    replaceKeepingDraft,
+    isTyping,
+  } = useDocumentDrafts({ ready, readyRef, notify: setNotice });
   const { active: fileDragActive, reset: resetFileDrag, dragProps } = useFileDrag();
-  const deferredMarkdown = useDeferredValue(markdown);
+  const { previewMarkdown, whenShown } = usePreviewMarkdown(markdown, editorSession);
+  const compactLayout = useCompactLayout();
   const [modPrefix, setModPrefix] = useState("Ctrl+");
   const [installedApp, setInstalledApp] = useState(false);
   const mermaidAutoRender = useMermaidAutoRender();
@@ -400,6 +404,7 @@ export function MarkdownLensApp() {
     starTimers.current.add(timer);
   }, []);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- known only in the browser
     setModPrefix(commandModPrefix());
     setInstalledApp(window.matchMedia("(display-mode: standalone)").matches);
   }, []);
@@ -418,7 +423,8 @@ export function MarkdownLensApp() {
   useEffect(() => {
     if (!ready) return;
     const tool = pendingToolRef.current;
-    if (!tool) return;
+    // `registerEditor` runs these once the editor has loaded.
+    if (!tool || (EDITOR_TOOLS.has(tool) && !editorActions.current)) return;
     pendingToolRef.current = null;
     // Wait a frame so the editor and panels have mounted.
     const frame = window.requestAnimationFrame(() => runEditorToolRef.current(tool));
@@ -436,14 +442,10 @@ export function MarkdownLensApp() {
     return () => document.removeEventListener("pointerdown", dismissOutside, true);
   }, [exportOpen]);
 
-  const activeDocument = useMemo(
-    () => documents.find((document) => document.id === activeId),
-    [activeId, documents],
-  );
   const activeDocumentId = activeDocument?.id;
   const activeAssetIds = activeDocument?.assetIds;
-  const headings = useMemo(() => getDocumentHeadings(deferredMarkdown), [deferredMarkdown]);
-  const stats = useMemo(() => getDocumentStats(markdown), [markdown]);
+  const headings = useMemo(() => getDocumentHeadings(previewMarkdown), [previewMarkdown]);
+  const stats = useMemo(() => getDocumentStats(previewMarkdown), [previewMarkdown]);
   const filteredDocuments = useMemo(() => {
     const query = documentSearch.trim().toLowerCase();
     return documents.filter((document) => {
@@ -451,63 +453,6 @@ export function MarkdownLensApp() {
       return !query || document.title.toLowerCase().includes(query) || document.markdown.toLowerCase().includes(query);
     });
   }, [documentSearch, documents, showTrash]);
-
-  const persistActiveDraft = useCallback(async () => {
-    if (!ready || !activeDocument || activeDocument.markdown === markdown) return activeDocument;
-    setSaveState("saving");
-    try {
-      const inferredTitle = activeDocument.title === "Untitled document" ? getDocumentTitle(markdown) : activeDocument.title;
-      const previousMarkdown = activeDocument.markdown;
-      const saved = await saveDocument(
-        { ...activeDocument, title: inferredTitle, markdown },
-        { expectedUpdatedAt: activeDocument.updatedAt },
-      );
-      setDocuments((current) => current.map((document) => (document.id === saved.id ? saved : document)));
-      if (previousMarkdown !== markdown) {
-        setVersions(await recordDocumentVersion(saved.id, previousMarkdown, saved.updatedAt));
-      }
-      setSaveState("saved");
-      return saved;
-    } catch (error) {
-      if (error instanceof DocumentConflictError) {
-        // Another tab saved this document first. Keep both: theirs stays, ours becomes a copy.
-        try {
-          const copy = await copyDocument(activeDocument, {
-            title: `${activeDocument.title} (edited in another tab)`,
-            markdown,
-          });
-          conflictCopyIdRef.current = copy.id;
-          setDocuments((current) => [
-            copy,
-            ...current.map((document) => (document.id === error.current.id ? error.current : document)),
-          ]);
-          setActiveId(copy.id);
-          setSaveState("saved");
-          setNotice({
-            message: `“${activeDocument.title}” was also changed in another tab. Your edits here are kept in “${copy.title}”.`,
-            tone: "info",
-          });
-          return copy;
-        } catch {
-          // Fall through to the generic save error.
-        }
-      }
-      setSaveState("error");
-      setNotice({ message: "This draft could not be saved. Export a workspace backup before leaving the page.", tone: "error" });
-      return null;
-    }
-  }, [activeDocument, markdown, ready]);
-
-  const updateMarkdown = useCallback((nextMarkdown: string) => {
-    latestDraftRef.current = { ...latestDraftRef.current, markdown: nextMarkdown };
-    setMarkdown(nextMarkdown);
-    if (!activeDocument || activeDocument.title !== "Untitled document") return;
-    const inferredTitle = getDocumentTitle(nextMarkdown);
-    if (inferredTitle === activeDocument.title) return;
-    setDocuments((current) => current.map((document) => (
-      document.id === activeDocument.id ? { ...document, title: inferredTitle } : document
-    )));
-  }, [activeDocument]);
 
   const {
     downloadMarkdown,
@@ -524,7 +469,7 @@ export function MarkdownLensApp() {
     markdown,
     activeDocument,
     persistActiveDraft,
-    visiblePreview,
+    currentPreview,
     onExported: noteSuccessfulExport,
     notify: setNotice,
   });
@@ -544,9 +489,7 @@ export function MarkdownLensApp() {
     persistActiveDraft,
     downloadMarkdown,
     openDocument(document) {
-      setDocuments((current) => [document, ...current]);
-      setActiveId(document.id);
-      setMarkdown(document.markdown);
+      openNewDocument(document);
       setMobilePane("editor");
     },
     closeExportMenu: () => setExportOpen(false),
@@ -555,58 +498,20 @@ export function MarkdownLensApp() {
   });
 
   useEffect(() => {
-    persistActiveDraftRef.current = persistActiveDraft;
-  }, [persistActiveDraft]);
-
-  useEffect(() => {
-    latestDraftRef.current = { markdown, activeDocument };
-  }, [activeDocument, markdown]);
-
-  // Another tab saved, trashed, added or deleted documents: reload them. The open
-  // document follows the other tab only while it has no unsaved edits here; with
-  // unsaved edits the old record stays as the save base, so the next autosave
-  // reports a conflict instead of overwriting the other tab's text.
-  useEffect(() => {
-    if (!ready) return;
-    let cancelled = false;
-    let queue: Promise<void> = Promise.resolve();
-    const reload = async () => {
-      const records = await listDocuments({ includeDeleted: true });
-      if (cancelled) return;
-      const { markdown: draft, activeDocument: local } = latestDraftRef.current;
-      const dirty = local !== undefined && local.markdown !== draft;
-      const stored = local ? records.find((record) => record.id === local.id) : undefined;
-      if (local && dirty) {
-        setDocuments(stored ? records.map((record) => (record.id === local.id ? local : record)) : [local, ...records]);
-        return;
-      }
-      setDocuments(records);
-      if (!local) return;
-      if (stored && stored.deletedAt === undefined) {
-        if (stored.markdown !== draft) setMarkdown(stored.markdown);
-        return;
-      }
-      if (!stored) {
-        const next = records.find((record) => record.deletedAt === undefined);
-        setActiveId(next?.id ?? null);
-        setMarkdown(next?.markdown ?? "");
-      }
-    };
-    const unsubscribe = subscribeToWorkspaceChanges(() => {
-      queue = queue.then(reload, reload);
-    });
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [ready]);
-
-  useEffect(() => {
+    let wasInMemory = false;
     const unsubscribe = subscribeToWorkspaceStorage((status) => {
       setWorkspaceStorage(status);
-      if (status.mode === "memory") setStorageWarningDismissed(false);
+      if (status.mode === "memory") {
+        setStorageWarningDismissed(false);
+        wasInMemory = true;
+      } else if (wasInMemory) {
+        wasInMemory = false;
+        void refreshDocuments();
+        setNotice({ message: "Browser storage is working again. Your changes are saved on this device.", tone: "success" });
+      }
     });
     const storedRatio = Number(readLocalPreference(SPLIT_KEY));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- saved preferences, known only in the browser
     if (storedRatio >= 30 && storedRatio <= 70) setSplitRatio(storedRatio);
     setFocusMode(readLocalPreference(FOCUS_KEY) === "1");
     const storedFontSize = Number(readLocalPreference(FONT_SIZE_KEY));
@@ -642,8 +547,7 @@ export function MarkdownLensApp() {
       const first =
         openedRecords.find((record) => record.id === requestedId && record.deletedAt === undefined) ??
         openedRecords.find((record) => record.deletedAt === undefined);
-      setActiveId(first?.id ?? null);
-      setMarkdown(first?.markdown ?? "");
+      openInEditor(first ?? null);
       readyRef.current = true;
       const files = consumePendingImports();
       setReady(true);
@@ -654,9 +558,10 @@ export function MarkdownLensApp() {
       cancelled = true;
       unsubscribe();
     };
-  }, [receiveShareFragment]);
+  }, [openInEditor, receiveShareFragment, refreshDocuments, setDocuments]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- known only in the browser
     setOnline(navigator.onLine);
     const handleOnline = () => setOnline(true);
     const handleOffline = () => setOnline(false);
@@ -674,21 +579,15 @@ export function MarkdownLensApp() {
     };
   }, []);
 
+  // Another document is on screen: both panes start at its top.
   useEffect(() => {
-    if (!activeDocument) return;
-    if (conflictCopyIdRef.current === activeDocument.id) {
-      // The copy holds a snapshot; keystrokes typed while it was saved are newer and autosave next.
-      conflictCopyIdRef.current = null;
-      return;
-    }
     cursorStore.set({ line: 1, column: 1 });
-    setMarkdown(activeDocument.markdown);
-    // Selection owns the editor source; autosave updates must not reset it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeDocumentId]);
+    previewScrollRef.current?.scrollTo(0, 0);
+  }, [cursorStore, editorSession]);
 
   useEffect(() => {
     if (!activeDocumentId || !activeAssetIds) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the URLs were just revoked
       setAssetUrls({});
       return;
     }
@@ -722,35 +621,7 @@ export function MarkdownLensApp() {
     return () => {
       cancelled = true;
     };
-  }, [activeDocumentId]);
-
-  useEffect(() => {
-    if (!ready || !activeDocument) return;
-    if (activeDocument.markdown === markdown) {
-      // The edit was undone, or the document changed, before the pending save
-      // ran: its timer was cleared, so clear the status it set too.
-      setSaveState((state) => (state === "saving" ? "saved" : state));
-      return;
-    }
-    setSaveState("saving");
-    const timeout = window.setTimeout(() => void persistActiveDraft(), 400);
-    return () => window.clearTimeout(timeout);
-  }, [activeDocument, markdown, persistActiveDraft, ready]);
-
-  useEffect(() => {
-    if (!ready) return;
-    const flushDraft = () => void persistActiveDraftRef.current?.();
-    const flushWhenHidden = () => {
-      if (document.visibilityState === "hidden") flushDraft();
-    };
-    window.addEventListener("pagehide", flushDraft);
-    document.addEventListener("visibilitychange", flushWhenHidden);
-    return () => {
-      window.removeEventListener("pagehide", flushDraft);
-      document.removeEventListener("visibilitychange", flushWhenHidden);
-      flushDraft();
-    };
-  }, [ready]);
+  }, [activeDocumentId, setVersions]);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -776,9 +647,11 @@ export function MarkdownLensApp() {
 
   useEffect(() => {
     const handleKeyboard = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      // Ctrl on a Mac moves the cursor and deletes text (Ctrl+N, Ctrl+K, Ctrl+O).
+      const modifier = isApplePlatform() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (!modifier || event.altKey) return;
       const key = event.key.toLowerCase();
-      if (key === "k") {
+      if (key === "k" && !event.shiftKey) {
         event.preventDefault();
         setCommandOpen(true);
       } else if (key === "o") {
@@ -786,7 +659,7 @@ export function MarkdownLensApp() {
         openFilePicker();
       } else if (key === "n") {
         event.preventDefault();
-        void createNewDocument();
+        createNewDocument();
       } else if (key === "s") {
         event.preventDefault();
         if (event.shiftKey && localFiles.supported) void localFiles.save({ forceSaveAs: true });
@@ -838,27 +711,22 @@ export function MarkdownLensApp() {
       editor.removeEventListener("scroll", onEditorScroll);
       preview.removeEventListener("scroll", onPreviewScroll);
     };
-  }, [deferredMarkdown, scrollSurfaceVersion]);
-
-  const refreshDocuments = useCallback(async () => {
-    setDocuments(await listDocuments({ includeDeleted: true }));
-  }, []);
+  }, [previewMarkdown, scrollSurfaceVersion]);
 
   const showLocalDocument = useCallback(async (document: DocumentRecord, isNew: boolean) => {
     if (isNew) {
       await addDocument(document);
-      setDocuments((current) => [document, ...current]);
+      openNewDocument(document);
     } else if (document.deletedAt !== undefined) {
-      await restoreDocument(document.id);
-      await refreshDocuments();
+      await untrashDocument(document.id);
+      openInEditor(document);
     } else {
       setDocuments((current) => current.map((item) => (item.id === document.id ? document : item)));
+      openInEditor(document);
     }
     setShowTrash(false);
-    setActiveId(document.id);
-    setMarkdown(document.markdown);
     setMobilePane("editor");
-  }, [refreshDocuments]);
+  }, [openInEditor, openNewDocument, setDocuments, untrashDocument]);
 
   const localFiles = useLocalFiles({
     ready,
@@ -867,29 +735,22 @@ export function MarkdownLensApp() {
     markdown,
     persistActiveDraft,
     showDocument: showLocalDocument,
-    replaceActiveMarkdown: setMarkdown,
+    replaceKeepingDraft,
     notify: setNotice,
   });
 
-  const createNewDocument = useCallback(async () => {
+  const createNewDocument = useCallback(() => {
     if (!readyRef.current) return;
-    if (!(await persistActiveDraft()) && activeDocument) return;
-    const document = createDocumentRecord();
-    await addDocument(document);
-    setDocuments((current) => [document, ...current]);
-    setActiveId(document.id);
-    setMarkdown("");
+    createDocument();
     setMobilePane("editor");
     window.setTimeout(() => editorActions.current?.focus(), 0);
-  }, [activeDocument, persistActiveDraft]);
+  }, [createDocument]);
 
-  const selectDocument = useCallback(async (document: DocumentRecord) => {
+  const selectDocument = useCallback((document: DocumentRecord) => {
     if (document.id === activeId) return;
-    if (!(await persistActiveDraft()) && activeDocument) return;
-    setActiveId(document.id);
-    setMarkdown(document.markdown);
+    openInEditor(document);
     setMobilePane("editor");
-  }, [activeDocument, activeId, persistActiveDraft]);
+  }, [activeId, openInEditor]);
 
   const renameDocument = useCallback((document: DocumentRecord) => {
     setRenameTarget(document);
@@ -903,33 +764,46 @@ export function MarkdownLensApp() {
       setRenameTarget(null);
       return;
     }
-    const current = document.id === activeId ? await persistActiveDraft() : document;
-    if (!current) return;
-    const saved = await saveDocument({ ...current, title });
-    setDocuments((current) => current.map((item) => (item.id === document.id ? saved : item)));
-    setRenameTarget(null);
-  }, [activeId, persistActiveDraft, renameTarget, renameValue]);
+    if (await renameDocumentTo(document, title)) setRenameTarget(null);
+  }, [renameDocumentTo, renameTarget, renameValue]);
 
-  const removeDocument = useCallback(
-    async (document: DocumentRecord) => {
-      if (document.id === activeId && !(await persistActiveDraft())) return;
-      await moveDocumentToTrash(document.id);
-      if (activeId === document.id) {
-        const next = documents.find((item) => item.id !== document.id && item.deletedAt === undefined);
-        setActiveId(next?.id ?? null);
-        setMarkdown(next?.markdown ?? "");
-      }
-      await refreshDocuments();
-      setNotice({ message: `“${document.title}” moved to Trash.`, tone: "info" });
-    },
-    [activeId, documents, persistActiveDraft, refreshDocuments],
-  );
+  /** Remembers where a document's row is; the result focuses the row that takes its place. */
+  const holdRowFocus = useCallback((id: string) => {
+    const rows = () => Array.from(documentListRef.current?.querySelectorAll<HTMLElement>("[data-document-row]") ?? []);
+    const index = rows().findIndex((row) => row.dataset.documentRow === id);
+    return ({ always = false } = {}) => {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+        if (!always && document.activeElement !== document.body) return;
+        const left = rows();
+        const next = left[Math.min(Math.max(index, 0), left.length - 1)]?.querySelector<HTMLElement>("[data-row-actions]");
+        (next ?? documentListRef.current?.querySelector<HTMLElement>("button") ?? documentSearchRef.current)?.focus();
+      }));
+    };
+  }, []);
+
+  const removeDocument = useCallback(async (document: DocumentRecord) => {
+    const wasOpen = document.id === activeId;
+    const focusNextRow = holdRowFocus(document.id);
+    if (!(await trashDocument(document.id))) return;
+    focusNextRow();
+    setNotice({
+      message: `“${document.title}” moved to Trash.`,
+      tone: "info",
+      actionLabel: "Undo",
+      onAction: () => {
+        void untrashDocument(document.id).then((restored) => {
+          if (restored && wasOpen) openInEditor(restored);
+        });
+      },
+    });
+  }, [activeId, holdRowFocus, openInEditor, trashDocument, untrashDocument]);
 
   const restoreFromTrash = useCallback(async (document: DocumentRecord) => {
-    await restoreDocument(document.id);
-    await refreshDocuments();
+    const focusNextRow = holdRowFocus(document.id);
+    await untrashDocument(document.id);
+    focusNextRow();
     setNotice({ message: `“${document.title}” restored.`, tone: "success" });
-  }, [refreshDocuments]);
+  }, [holdRowFocus, untrashDocument]);
 
   const deleteForever = useCallback((document: DocumentRecord) => {
     setDeleteTarget(document);
@@ -937,29 +811,37 @@ export function MarkdownLensApp() {
 
   const confirmDeleteForever = useCallback(async () => {
     if (!deleteTarget) return;
-    await permanentlyDeleteDocument(deleteTarget.id);
+    const focusNextRow = holdRowFocus(deleteTarget.id);
+    await deleteDocument(deleteTarget.id);
     await localFiles.forgetDocument(deleteTarget.id);
-    await refreshDocuments();
     setDeleteTarget(null);
-  }, [deleteTarget, localFiles, refreshDocuments]);
+    focusNextRow({ always: true });
+  }, [deleteDocument, deleteTarget, holdRowFocus, localFiles]);
 
   const duplicate = useCallback(async (document: DocumentRecord) => {
     const current = document.id === activeId ? await persistActiveDraft() : document;
     if (!current) return;
-    const copy = await duplicateDocument(current);
-    setDocuments((current) => [copy, ...current]);
-    setActiveId(copy.id);
-  }, [activeId, persistActiveDraft]);
+    openNewDocument(await duplicateDocument(current));
+  }, [activeId, openNewDocument, persistActiveDraft]);
 
+  /** The last import finished while someone was typing, so its notice must stay on screen. */
+  const importWaitingRef = useRef(false);
   const openImportedDocument = useCallback((document: DocumentRecord) => {
-    setActiveId(document.id);
-    setMarkdown(document.markdown);
-    setMobilePane("preview");
-  }, []);
+    const open = () => {
+      openInEditor(document);
+      setMobilePane("preview");
+    };
+    importWaitingRef.current = isTyping();
+    if (!importWaitingRef.current) {
+      open();
+      return;
+    }
+    setNotice({ message: `“${document.title}” is ready in Documents.`, tone: "success", actionLabel: "Open", onAction: open });
+  }, [isTyping, openInEditor]);
 
   const noteConversion = useCallback(({ warned }: { warned: boolean }) => {
     const storage = starStorage();
-    if (storage && recordConversionAndShouldAsk(storage, { eligible: !warned && noticeToneRef.current !== "error" })) {
+    if (storage && recordConversionAndShouldAsk(storage, { eligible: !warned && !importWaitingRef.current && noticeToneRef.current !== "error" })) {
       setNotice(starNotice(STAR_CONVERSION_MESSAGE));
     }
   }, []);
@@ -987,21 +869,11 @@ export function MarkdownLensApp() {
     const usedNames = new Set(Object.keys(assetUrls).map((name) => name.toLowerCase()));
     const assets = files.map((file) => ({
       id: createId(),
-      documentId: activeDocument.id,
       name: safeAssetFileName(file.name || "pasted-image.png", usedNames),
       mimeType: file.type || "image/png",
       blob: file,
     }));
-    const inferredTitle = activeDocument.title === "Untitled document" ? getDocumentTitle(markdown) : activeDocument.title;
-    const saved = await saveDocument({
-      ...activeDocument,
-      title: inferredTitle,
-      markdown,
-      assetIds: [...activeDocument.assetIds, ...assets.map((asset) => asset.id)],
-    });
-    await putAssets(assets);
-    setDocuments((current) => current.map((document) => (document.id === saved.id ? saved : document)));
-    setSaveState("saved");
+    if (!(await addAssets(assets))) return [];
     return assets.map((asset) => `![Pasted image](assets/${asset.name})`);
   }
   pasteImagesRef.current = pasteImages;
@@ -1017,6 +889,16 @@ export function MarkdownLensApp() {
     editorActions.current = actions;
     const element = actions.scrollElement();
     if (element.clientHeight > 0) bindScrollSurface("editor", element);
+    const tool = pendingToolRef.current;
+    if (tool && EDITOR_TOOLS.has(tool)) {
+      pendingToolRef.current = null;
+      window.requestAnimationFrame(() => runEditorToolRef.current(tool));
+    }
+  }
+
+  /** Brings the editor on screen where only one pane fits, so it can take focus right away. */
+  function showEditor() {
+    flushSync(() => setMobilePane("editor"));
   }
 
   function leaveFocus() {
@@ -1053,14 +935,25 @@ export function MarkdownLensApp() {
 
   async function restoreVersion(version: DocumentVersion) {
     if (!activeDocument) return;
-    setVersions(await recordDocumentVersion(activeDocument.id, markdown, Date.now(), { force: true }));
-    setMarkdown(version.markdown);
+    if (!(await replaceKeepingDraft(activeDocument.id, version.markdown))) return;
     setVersionsOpen(false);
     setNotice({ message: "Restored a local version. The current draft was kept in the version list.", tone: "success" });
   }
 
-  function visiblePreview() {
-    return pickVisiblePreview(previewRef.current, mobilePreviewRef.current);
+  function reportLoadError(close: () => void) {
+    close();
+    setNotice({
+      message: "That window could not be downloaded. Check your connection, or reload to get the latest version. Your documents are kept.",
+      tone: "error",
+      actionLabel: "Reload",
+      onAction: () => window.location.reload(),
+    });
+  }
+
+  /** The preview, once it shows the latest text. */
+  async function currentPreview() {
+    await whenShown();
+    return previewRef.current;
   }
 
   async function copyMarkdown() {
@@ -1110,7 +1003,10 @@ export function MarkdownLensApp() {
   /** Opens the table editor on the table under the cursor, or to insert a new one there. */
   function openTableEditor() {
     const actions = editorActions.current;
-    if (!actions) return;
+    if (!actions) {
+      pendingToolRef.current = "table";
+      return;
+    }
     const view = actions.view();
     const selection = view.state.selection.main;
     const range = findTableAt(view.state.doc.toString(), selection.head);
@@ -1119,6 +1015,20 @@ export function MarkdownLensApp() {
       : { mode: "insert", from: selection.from, to: selection.to });
   }
   openTableEditorRef.current = openTableEditor;
+
+  function openSearch() {
+    if (!editorActions.current) {
+      pendingToolRef.current = "find";
+      return;
+    }
+    showEditor();
+    editorActions.current.openSearch();
+  }
+
+  function formatText(format: FormatCommand) {
+    showEditor();
+    editorActions.current?.format(format);
+  }
 
   function formatDocument() {
     const view = editorActions.current?.view();
@@ -1137,7 +1047,7 @@ export function MarkdownLensApp() {
   function revealIssue(issue: MarkdownIssue) {
     const view = editorActions.current?.view();
     setLintOpen(false);
-    setMobilePane("editor");
+    showEditor();
     if (!view) return;
     const end = Math.min(issue.to, view.state.doc.length);
     view.dispatch({ selection: { anchor: Math.min(issue.from, end), head: end }, scrollIntoView: true });
@@ -1149,6 +1059,7 @@ export function MarkdownLensApp() {
     const actions = editorActions.current;
     setTableEditor(null);
     if (!state || !actions) return;
+    showEditor();
     const doc = actions.view().state.doc.toString();
     if (state.mode === "edit") {
       const current = findTableAt(doc, state.from);
@@ -1181,9 +1092,9 @@ export function MarkdownLensApp() {
   async function restoreWorkspace(file: File) {
     try {
       const backup = await parseWorkspaceBackupFile(file);
-      await importWorkspace(backup);
+      const result = await importWorkspace(backup);
       await refreshDocuments();
-      setNotice({ message: "Workspace backup restored locally.", tone: "success" });
+      setNotice({ message: describeWorkspaceImport(result), tone: "success" });
     } catch (error) {
       setNotice({ message: error instanceof Error ? error.message : "The workspace backup could not be restored.", tone: "error" });
     }
@@ -1225,7 +1136,8 @@ export function MarkdownLensApp() {
   }
 
   function navigateToHeading(id: string) {
-    const target = visiblePreview()?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+    if (compactLayout) flushSync(() => setMobilePane("preview"));
+    const target = previewRef.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
     if (!target) return;
     const line = headings.find((heading) => heading.id === id)?.line;
     scrollHold.current = true;
@@ -1294,9 +1206,9 @@ export function MarkdownLensApp() {
    */
   function runEditorTool(tool: EditorToolId) {
     switch (tool) {
-      case "new": void createNewDocument(); break;
+      case "new": createNewDocument(); break;
       case "table": openTableEditor(); break;
-      case "find": editorActions.current?.openSearch(); break;
+      case "find": openSearch(); break;
       case "outline": leaveFocus(); setOutlineOpen(true); break;
       case "documents": leaveFocus(); setDocumentsOpen(true); break;
       case "lint": setLintOpen(true); break;
@@ -1345,7 +1257,7 @@ export function MarkdownLensApp() {
     switch (tool.tool) {
       case "export-word": void exportDocx(); return;
       case "export-html": void exportHtml(); return;
-      case "copy-rich-text": copyAsRichText(); return;
+      case "copy-rich-text": void copyAsRichText(); return;
       case "share-link": prepareShareLink(); return;
       case "backup": void downloadWorkspaceBackup(); return;
       case "export-all": void exportAllDocuments(); return;
@@ -1360,10 +1272,15 @@ export function MarkdownLensApp() {
   const commands: Array<{ label: string; hint?: string; keywords?: string; action: () => void }> = [
       { label: "Show all tools", keywords: "help features", action: () => setToolsOpen(true) },
       // Browsers keep Ctrl/⌘ N for a new window; only the installed app receives it.
-      { label: "New document", hint: installedApp ? `${modPrefix}N` : undefined, keywords: "create blank write", action: () => void createNewDocument() },
+      { label: "New document", hint: installedApp ? `${modPrefix}N` : undefined, keywords: "create blank write", action: () => createNewDocument() },
       { label: "Open or convert", hint: `${modPrefix}O`, keywords: "import upload file pdf word docx powerpoint pptx excel xlsx html epub jupyter ipynb notebook csv json xml image ocr zip", action: () => openFilePicker() },
       { label: "Try a sample PDF", keywords: "demo example", action: () => void importFiles([createSamplePdfFile()]) },
-      { label: "Find and replace", hint: `${modPrefix}F`, keywords: "search regex", action: () => editorActions.current?.openSearch() },
+      { label: "Find and replace", hint: `${modPrefix}F`, keywords: "search regex", action: openSearch },
+      { label: "Bold", hint: `${modPrefix}B`, keywords: "format strong", action: () => formatText("bold") },
+      { label: "Italic", hint: `${modPrefix}I`, keywords: "format emphasis", action: () => formatText("italic") },
+      { label: "Strikethrough", hint: `${modPrefix}⇧X`, keywords: "format cross out", action: () => formatText("strikethrough") },
+      { label: "Inline code", hint: `${modPrefix}E`, keywords: "format monospace", action: () => formatText("code") },
+      { label: "Insert link", hint: `${modPrefix}⇧K`, keywords: "format url hyperlink", action: () => formatText("link") },
       { label: focusMode ? "Leave focus layout" : "Focus layout", action: toggleFocus },
       { label: "Show Documents", action: () => { leaveFocus(); setDocumentsOpen(true); } },
       { label: "Show Outline", action: () => { leaveFocus(); setOutlineOpen(true); } },
@@ -1379,7 +1296,7 @@ export function MarkdownLensApp() {
       { label: "Export Word (.docx)", keywords: "download docx", action: () => void exportDocx() },
       { label: "Print / save as PDF", keywords: "export download", action: () => setPdfDialogOpen(true) },
       { label: "Prepare for AI", keywords: "llm tokens chatgpt claude gemini prompt context chunk split combine", action: () => setAiExportOpen(true) },
-      { label: "Copy as rich text", keywords: "clipboard google docs gmail notion paste", action: copyAsRichText },
+      { label: "Copy as rich text", keywords: "clipboard google docs gmail notion paste", action: () => void copyAsRichText() },
       ...(localFiles.supported ? [
         { label: "Open file from disk", action: () => void localFiles.openFiles() },
         { label: "Open folder", action: () => void localFiles.openFolder() },
@@ -1425,6 +1342,12 @@ export function MarkdownLensApp() {
       .map((document) => ({ id: `doc:${document.id}`, label: document.title, detail: "Document", text: document.markdown })),
   ] : [];
 
+  const saveLabel = saveState === "saving" ? "Saving…" : saveState === "error" ? "Save failed" : workspaceStorage.mode === "memory" ? "Session only" : "Saved locally";
+  const paneProps = (pane: "editor" | "preview") => ({
+    ...(compactLayout ? { role: "tabpanel", "aria-labelledby": `workspace-pane-tab-${pane}` } : {}),
+    // Hidden, but laid out: `display: none` would lose the scroll position.
+    className: cn("min-h-0 min-w-0 max-lg:absolute max-lg:inset-0", mobilePane !== pane && "max-lg:invisible"),
+  });
   const warningState = saveState === "error" || workspaceStorage.mode === "memory";
 
   return (
@@ -1445,7 +1368,7 @@ export function MarkdownLensApp() {
       }}
     >
       <DropToConvertOverlay active={fileDragActive} />
-      <ServiceWorkerRegister onUpdate={(applyUpdate) => setApplyServiceWorkerUpdate(() => applyUpdate)} />
+      <ServiceWorkerRegister preload={preloadDialogs} onUpdate={(applyUpdate) => setApplyServiceWorkerUpdate(() => applyUpdate)} />
       <section aria-label="File import controls" className="sr-only">
       <input
         ref={fileInputRef}
@@ -1475,26 +1398,26 @@ export function MarkdownLensApp() {
       />
       </section>
 
-      <header className="relative z-40 flex h-14 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-border bg-background/85 px-3 backdrop-blur-xl">
+      <header className="relative z-40 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-background/85 px-3 backdrop-blur-xl short:h-11">
         <a href="#main" className="sr-only left-4 top-4 z-100 rounded-lg bg-panel px-4 py-2 text-sm font-semibold text-foreground shadow-lift focus-visible:not-sr-only focus-visible:fixed focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
           Skip to main content
         </a>
         <div className="flex min-w-0 items-center gap-1">
           <Link href="/" prefetch={false} aria-label="Markdown Lens home" className="mr-1.5 flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-[15px] font-semibold tracking-[-0.02em] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
             <BrandIcon className="h-6 w-6" priority />
-            <span className="hidden sm:inline">Markdown Lens</span>
+            <span className="hidden whitespace-nowrap xl:inline">Markdown Lens</span>
           </Link>
           <span aria-hidden="true" className="mr-1 hidden h-5 w-px bg-border sm:block" />
           <TopButton icon={PanelLeft} label="Documents" onClick={() => { if (focusMode) { leaveFocus(); setDocumentsOpen(true); return; } setDocumentsOpen((open) => !open); }} active={documentsOpen && !focusMode} expanded={documentsOpen && !focusMode} controls={ready ? "workspace-pane-documents" : undefined} className="hidden md:flex" />
-          <IconButton icon={FilePlus2} label="New document" onClick={() => void createNewDocument()} disabled={!ready} className="sm:hidden" />
-          <TopButton icon={FilePlus2} label="New document" onClick={() => void createNewDocument()} disabled={!ready} className="hidden sm:flex" />
+          <IconButton icon={FilePlus2} label="New document" onClick={() => createNewDocument()} disabled={!ready} className="sm:hidden" />
+          <TopButton icon={FilePlus2} label="New document" onClick={() => createNewDocument()} disabled={!ready} className="hidden sm:flex" />
           <TopButton icon={FileUp} label="Open or convert" onClick={() => openFilePicker()} disabled={!ready} emphasis className="ml-1 max-[380px]:gap-0 max-[380px]:px-2" compactAtNarrow />
           <TopButton icon={LayoutGrid} label="Tools" onClick={() => setToolsOpen(true)} disabled={!ready} className="ml-0.5 hidden sm:flex" />
           <button
             type="button"
             onClick={() => setFormatGuideOpen(true)}
             aria-haspopup="dialog"
-            className="ml-0.5 hidden h-9 items-center rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:inline-flex"
+            className="ml-0.5 hidden h-9 items-center rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring 2xl:inline-flex"
           >
             File types
           </button>
@@ -1502,7 +1425,8 @@ export function MarkdownLensApp() {
         <div className="flex shrink-0 items-center gap-1">
           <span
             className={cn(
-              "mr-1 hidden h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium md:inline-flex",
+              "mr-1 hidden h-7 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[11px] font-medium",
+              online ? "lg:inline-flex" : "xl:inline-flex",
               warningState
                 ? "border-amber-600/30 bg-amber-500/10 text-amber-800 dark:border-amber-300/25 dark:text-amber-200"
                 : "border-border bg-panel text-muted-foreground",
@@ -1513,7 +1437,7 @@ export function MarkdownLensApp() {
             ) : (
               <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", warningState ? "bg-amber-500" : "bg-accent")} />
             )}
-            {saveState === "saving" ? "Saving…" : saveState === "error" ? "Save failed" : workspaceStorage.mode === "memory" ? "Session only" : "Saved locally"}
+            {saveLabel}
           </span>
           {!online ? <span role="status" aria-live="polite" aria-label="Offline. Changes remain on this device." className="inline-flex h-7 items-center rounded-full border border-amber-600/30 bg-amber-500/10 px-2 text-[11px] font-medium text-amber-800 dark:border-amber-300/25 dark:text-amber-200 sm:px-2.5">Offline</span> : null}
           {installPrompt ? (
@@ -1530,10 +1454,10 @@ export function MarkdownLensApp() {
               className="flex h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:px-2.5"
             >
               <Download className="h-3.5 w-3.5" aria-hidden />
-              <span className="hidden sm:inline">Install</span>
+              <span className="hidden xl:inline">Install</span>
             </button>
           ) : null}
-          <button type="button" onClick={() => setCommandOpen(true)} aria-haspopup="dialog" className="mx-1 hidden h-9 w-44 items-center gap-2 rounded-lg border border-border bg-surface pl-2.5 pr-1.5 text-xs text-muted-foreground shadow-[inset_0_1px_1px_hsl(var(--shadow-color)/0.04)] transition-colors hover:border-foreground/20 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:flex xl:w-56">
+          <button type="button" onClick={() => setCommandOpen(true)} aria-haspopup="dialog" className="mx-1 hidden h-9 w-36 items-center gap-2 rounded-lg border border-border bg-surface pl-2.5 pr-1.5 text-xs text-muted-foreground shadow-[inset_0_1px_1px_hsl(var(--shadow-color)/0.04)] transition-colors hover:border-foreground/20 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:flex xl:w-56">
             <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /> <span>Commands</span><kbd className="ml-auto">{modPrefix}K</kbd>
           </button>
           <a
@@ -1543,7 +1467,7 @@ export function MarkdownLensApp() {
             aria-label="Star Markdown Lens on GitHub (opens in a new tab)"
             title="Star Markdown Lens on GitHub"
             onClick={markStarPromptResolved}
-            className="star-target hidden h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex"
+            className="star-target hidden h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring md:inline-flex"
           >
             <GithubIcon className="h-4 w-4" aria-hidden />
             <span className="hidden xl:inline">Star</span>
@@ -1556,9 +1480,9 @@ export function MarkdownLensApp() {
 
       {ready ? (
       <>
-      <div role="region" aria-label="Workspace pane navigation" className="shrink-0 border-b border-border bg-background px-2 py-1.5 lg:hidden">
+      <div role="region" aria-label="Workspace pane navigation" className="shrink-0 border-b border-border bg-background px-2 py-1.5 short:py-0.5 lg:hidden">
       {mobilePane !== "documents" && activeDocument ? (
-        <p className="truncate px-1 pb-1.5 text-xs font-medium text-foreground" title={activeDocument.title}>
+        <p className="truncate px-1 pb-1.5 text-xs font-medium text-foreground short:sr-only" title={activeDocument.title}>
           <span className="sr-only">Current document: </span>{activeDocument.title}
         </p>
       ) : null}
@@ -1584,7 +1508,7 @@ export function MarkdownLensApp() {
             }}
             data-pane={id}
             className={cn(
-              "flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              "flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2 short:min-h-8 short:py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               mobilePane === id && "bg-panel text-foreground shadow-soft",
             )}
           >
@@ -1601,7 +1525,7 @@ export function MarkdownLensApp() {
           role={mobilePane === "documents" ? "tabpanel" : "complementary"}
           aria-labelledby={mobilePane === "documents" ? "workspace-pane-tab-documents" : undefined}
           className={cn(
-            "workspace-rail z-30 w-[260px] shrink-0 flex-col border-r border-border bg-surface 2xl:w-[300px]",
+            "workspace-rail z-30 w-[260px] shrink-0 flex-col short:overflow-y-auto border-r border-border bg-surface 2xl:w-[300px]",
             railDisplay(documentsOpen && !focusMode, mobilePane === "documents"),
             mobilePane === "documents" && "absolute inset-y-0 left-0 w-full max-w-[340px] shadow-lift lg:static lg:w-[260px] lg:max-w-none lg:shadow-none 2xl:w-[300px]",
           )}
@@ -1617,10 +1541,10 @@ export function MarkdownLensApp() {
           <div className="px-2.5 pb-2">
             <label className="flex h-9 items-center gap-2 rounded-lg border border-border bg-panel px-2.5 text-xs text-muted-foreground transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25">
               <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-              <input aria-label="Search documents" value={documentSearch} onChange={(event) => setDocumentSearch(event.target.value)} placeholder="Search documents" className="min-w-0 flex-1 bg-transparent text-foreground outline-hidden placeholder:text-muted-foreground" />
+              <input ref={documentSearchRef} aria-label="Search documents" value={documentSearch} onChange={(event) => setDocumentSearch(event.target.value)} placeholder="Search documents" className="min-w-0 flex-1 bg-transparent text-foreground outline-hidden placeholder:text-muted-foreground" />
             </label>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          <div ref={documentListRef} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 short:flex-none short:overflow-visible">
             {filteredDocuments.length ? (
               filteredDocuments.map((document) => (
                 <DocumentRow
@@ -1629,7 +1553,7 @@ export function MarkdownLensApp() {
                   query={documentSearch}
                   active={activeId === document.id}
                   trashed={showTrash}
-                  onSelect={() => void selectDocument(document)}
+                  onSelect={() => selectDocument(document)}
                   onRename={() => void renameDocument(document)}
                   onDuplicate={() => void duplicate(document)}
                   onDelete={() => void removeDocument(document)}
@@ -1641,7 +1565,7 @@ export function MarkdownLensApp() {
               <DocumentListEmpty
                 showTrash={showTrash}
                 query={documentSearch}
-                onCreate={() => void createNewDocument()}
+                onCreate={() => createNewDocument()}
                 onOpen={() => openFilePicker()}
               />
             )}
@@ -1685,7 +1609,7 @@ export function MarkdownLensApp() {
           <ImportJobs jobs={jobs} onCancel={cancelJob} onRetry={(file) => void importFiles([file])} onShowFormats={() => setFormatGuideOpen(true)} onClear={clearFinishedJobs} />
         </aside>
 
-        <main id="main" ref={centralRef} className={cn("flex min-w-0 flex-1 flex-col", mobilePane === "documents" || mobilePane === "outline" ? "hidden lg:flex" : "flex")}>
+        <main id="main" ref={centralRef} className={cn("flex min-w-0 flex-1 flex-col", (mobilePane === "documents" || mobilePane === "outline") && "max-lg:invisible")}>
           <h1 className="sr-only">Markdown editor workspace</h1>
           {activeDocument && conversionWarnings(activeDocument.conversion).length > 0 && !dismissedWarningIds.has(activeDocument.id) ? (
             <ConversionWarningBanner
@@ -1694,16 +1618,19 @@ export function MarkdownLensApp() {
               onDismiss={() => setDismissedWarningIds((current) => new Set(current).add(activeDocument.id))}
             />
           ) : null}
+          {/* One editor and one preview for every screen size: hidden panes keep their place and undo history. */}
           <div
-            className="hidden min-h-0 flex-1 lg:grid"
+            className="relative min-h-0 flex-1 lg:grid"
             style={{ gridTemplateColumns: `${splitRatio}fr 7px ${100 - splitRatio}fr` }}
           >
-            <WorkspacePanel label="Markdown" icon={FileText} detail="Local source">
-              <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onPasteConverted={handlePasteConverted} onReady={registerEditor} />
-            </WorkspacePanel>
+            <div id="workspace-pane-editor" {...paneProps("editor")}>
+              <WorkspacePanel label="Markdown" icon={FileText} detail="Local source" focusedDetail="Esc, then Tab to leave">
+                <MarkdownEditor value={markdown} session={editorSession} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onPasteConverted={handlePasteConverted} onReady={registerEditor} />
+              </WorkspacePanel>
+            </div>
             <button
               type="button"
-              className="group relative flex cursor-col-resize items-center justify-center border-x border-border bg-surface transition-colors hover:bg-accent/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-accent/10"
+              className="group relative hidden cursor-col-resize items-center justify-center border-x border-border bg-surface transition-colors hover:bg-accent/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-accent/10 lg:flex"
               role="separator"
               aria-orientation="vertical"
               aria-label="Resize editor and preview"
@@ -1727,36 +1654,7 @@ export function MarkdownLensApp() {
                 <i className="h-[3px] w-[3px] rounded-full bg-current" />
               </span>
             </button>
-            <WorkspacePanel label="Preview" icon={Eye} detail="GitHub-style output">
-              <div
-                className="h-full overflow-y-auto"
-                onClick={handlePreviewClick}
-                ref={(node) => {
-                  if (!node) return;
-                  const publish = () => {
-                    if (node.clientHeight > 0) bindScrollSurface("preview", node);
-                  };
-                  const observer = new ResizeObserver(publish);
-                  observer.observe(node);
-                  publish();
-                  return () => observer.disconnect();
-                }}
-              >
-                <MarkdownPreview markdown={deferredMarkdown} theme={theme} previewRef={previewRef} assetUrls={assetUrls} />
-              </div>
-            </WorkspacePanel>
-          </div>
-          <div
-            id={`workspace-pane-${mobilePane === "preview" ? "preview" : "editor"}`}
-            role="tabpanel"
-            aria-labelledby={`workspace-pane-tab-${mobilePane === "preview" ? "preview" : "editor"}`}
-            className="min-h-0 flex-1 lg:hidden"
-          >
-            {mobilePane === "editor" ? (
-              <WorkspacePanel label="Markdown" icon={FileText} detail="Local source">
-                <MarkdownEditor value={markdown} theme={theme} fontSize={editorFontSize} lineWrap={lineWrap} extraExtensions={editorExtensions} onChange={updateMarkdown} onCursorChange={cursorStore.set} onPasteImages={handlePasteImages} onPasteConverted={handlePasteConverted} onReady={registerEditor} />
-              </WorkspacePanel>
-            ) : (
+            <div id="workspace-pane-preview" {...paneProps("preview")}>
               <WorkspacePanel label="Preview" icon={Eye} detail="GitHub-style output">
                 <div
                   className="h-full overflow-y-auto"
@@ -1772,10 +1670,10 @@ export function MarkdownLensApp() {
                     return () => observer.disconnect();
                   }}
                 >
-                  <MarkdownPreview markdown={deferredMarkdown} theme={theme} previewRef={mobilePreviewRef} assetUrls={assetUrls} />
+                  <MarkdownPreview markdown={previewMarkdown} theme={theme} previewRef={previewRef} assetUrls={assetUrls} />
                 </div>
               </WorkspacePanel>
-            )}
+            </div>
           </div>
         </main>
 
@@ -1817,7 +1715,7 @@ export function MarkdownLensApp() {
         </aside>
       </div>
 
-      <footer className="flex h-11 shrink-0 items-center justify-between gap-2 border-t border-border bg-surface px-2 text-[11px] text-muted-foreground sm:px-3">
+      <footer className="flex h-11 short:h-9 shrink-0 items-center justify-between gap-2 border-t border-border bg-surface px-2 text-[11px] text-muted-foreground sm:px-3">
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
           {!documentsOpen ? <IconButton icon={ChevronRight} label="Show Documents" onClick={() => setDocumentsOpen(true)} compact /> : null}
           <span className="hidden items-center gap-1.5 2xl:flex"><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-accent" />All documents stay on this device.</span>
@@ -1880,9 +1778,11 @@ export function MarkdownLensApp() {
               {localFiles.diskDirty ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" /> : null}
             </button>
           ) : null}
-          <span role="status" className={cn("ml-1 h-1.5 w-1.5 shrink-0 rounded-full", saveState === "saved" ? "bg-accent" : saveState === "saving" ? "bg-amber-400" : "bg-danger")}>
-            <span className="sr-only">{saveState}</span>
+          <span title={saveLabel} className={cn("ml-1 h-1.5 w-1.5 shrink-0 rounded-full", saveState === "saved" ? "bg-accent" : saveState === "saving" ? "bg-amber-400" : "bg-danger")}>
+            <span className="sr-only">{saveLabel}</span>
           </span>
+          {/* Every save would interrupt a screen reader; only a failure is worth it. */}
+          <span role="status" className="sr-only">{saveState === "error" ? "Saving failed. Your latest changes are not stored yet." : ""}</span>
         </div>
         <div className="relative flex shrink-0 items-center gap-1.5">
           <button ref={exportToggleRef} type="button" onClick={() => setExportOpen((open) => !open)} aria-haspopup="menu" aria-expanded={exportOpen} aria-controls="export-options-menu" className="flex h-7 items-center gap-1 rounded-lg bg-accent pl-3 pr-2 text-xs font-semibold text-accent-foreground shadow-soft transition-colors hover:bg-accent/90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-surface">
@@ -1921,13 +1821,13 @@ export function MarkdownLensApp() {
                 const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (currentIndex + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
                 items[nextIndex]?.focus();
               }}
-              className="pop-in absolute bottom-[calc(100%+0.625rem)] right-0 z-50 grid w-72 origin-bottom-right gap-1 rounded-xl border border-border bg-panel p-1.5 text-foreground shadow-lift"
+              className="pop-in absolute bottom-[calc(100%+0.625rem)] right-0 z-50 grid max-h-[calc(100dvh-4.5rem)] w-72 origin-bottom-right gap-1 overflow-y-auto overscroll-contain rounded-xl border border-border bg-panel p-1.5 text-foreground shadow-lift"
             >
               <div role="group" aria-label="This document" className="grid gap-0.5">
                 <p aria-hidden="true" className={menuEyebrow}>This document</p>
                 <MenuAction icon={Clipboard} label="Copy Markdown" onClick={() => void copyMarkdown()} />
                 <MenuAction icon={Download} label="Download .md" onClick={downloadMarkdownExport} />
-                <MenuAction icon={ClipboardType} label="Copy as rich text" detail="Paste formatted text into Docs, Gmail, Notion or Word." onClick={copyAsRichText} />
+                <MenuAction icon={ClipboardType} label="Copy as rich text" detail="Paste formatted text into Docs, Gmail, Notion or Word." onClick={() => void copyAsRichText()} />
                 <MenuAction icon={Sparkles} label="Prepare for AI" detail="Clean up, combine or split, with a token estimate." hasPopup="dialog" onClick={() => setAiExportOpen(true)} />
                 <MenuAction icon={FileType} label="Export Word (.docx)" onClick={() => void exportDocx()} />
                 <MenuAction icon={FileDown} label="Export HTML" onClick={exportHtml} />
@@ -2024,9 +1924,10 @@ export function MarkdownLensApp() {
             setDiffState(null);
           }}
           onClose={closeDiff}
+          onLoadError={() => reportLoadError(closeDiff)}
         />
       ) : null}
-      {tableEditor ? <TableEditorDialog mode={tableEditor.mode} initialTable={tableEditor.table} onApply={applyTable} onClose={closeTableEditor} /> : null}
+      {tableEditor ? <TableEditorDialog mode={tableEditor.mode} initialTable={tableEditor.table} onApply={applyTable} onClose={closeTableEditor} onLoadError={() => reportLoadError(closeTableEditor)} /> : null}
       {lintOpen ? (
         <DialogShell onClose={closeLint} labelledBy="lint-title" className="flex max-h-[85vh] max-w-lg flex-col p-6">
           <DialogHeader titleId="lint-title" title="Markdown issues" description="Checked in this browser as you type." closeLabel="Close Markdown issues" onClose={closeLint} />
@@ -2039,8 +1940,8 @@ export function MarkdownLensApp() {
           />
         </DialogShell>
       ) : null}
-      {aiExportOpen ? <AiExportDialog documents={aiExportSources} activeId={activeId} onCopy={copyForAi} onDownload={(parts) => void downloadForAi(parts)} onClose={closeAiExport} /> : null}
-      {pdfDialogOpen ? <PdfExportDialog defaultSettings={readPdfSettings()} onPrint={(settings) => void printPdf(settings)} onClose={closePdfDialog} /> : null}
+      {aiExportOpen ? <AiExportDialog documents={aiExportSources} activeId={activeId} onCopy={copyForAi} onDownload={(parts) => void downloadForAi(parts)} onClose={closeAiExport} onLoadError={() => reportLoadError(closeAiExport)} /> : null}
+      {pdfDialogOpen ? <PdfExportDialog defaultSettings={readPdfSettings()} onPrint={(settings) => void printPdf(settings)} onClose={closePdfDialog} onLoadError={() => reportLoadError(closePdfDialog)} /> : null}
       {shareLink ? <ShareLinkDialog preview={shareLink} onCopy={() => void copyShareLink()} onClose={() => setShareLink(null)} /> : null}
       {pendingSharedMarkdown !== null ? (
         <SharedDocumentDialog
@@ -2210,12 +2111,15 @@ function DiskConflictDialog({ fileName, onOverwrite, onReload, onClose }: { file
   );
 }
 
-function WorkspacePanel({ label, icon: Icon, detail, children }: { label: string; icon: typeof FileText; detail: string; children: React.ReactNode }) {
+function WorkspacePanel({ label, icon: Icon, detail, focusedDetail, children }: { label: string; icon: typeof FileText; detail: string; focusedDetail?: string; children: React.ReactNode }) {
   return (
-    <section className="flex h-full min-h-0 min-w-0 flex-col bg-panel" aria-label={label}>
-      <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border bg-panel px-3.5">
+    <section className="group/panel flex h-full min-h-0 min-w-0 flex-col bg-panel" aria-label={label}>
+      <header className="flex h-10 short:hidden shrink-0 items-center justify-between gap-3 border-b border-border bg-panel px-3.5">
         <span className="flex items-center gap-2 text-xs font-semibold text-foreground"><Icon aria-hidden="true" className="h-3.5 w-3.5 text-accent" />{label}</span>
-        <span className="truncate font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">{detail}</span>
+        <span className="truncate font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+          <span className={focusedDetail && "[@media(pointer:fine)]:group-has-[.cm-focused]/panel:hidden"}>{detail}</span>
+          {focusedDetail ? <span aria-hidden="true" className="hidden [@media(pointer:fine)]:group-has-[.cm-focused]/panel:inline">{focusedDetail}</span> : null}
+        </span>
       </header>
       <div className="min-h-0 flex-1">{children}</div>
     </section>
@@ -2261,7 +2165,7 @@ function DocumentRow({ document, query, active, trashed, onSelect, onRename, onD
     };
   }, [menuOpen]);
   return (
-    <div className={cn("relative mb-0.5 rounded-lg transition-colors", current ? "bg-panel shadow-soft" : "hover:bg-muted/70", menuOpen && !current && "bg-muted/70")}>
+    <div data-document-row={document.id} className={cn("relative mb-0.5 rounded-lg transition-colors", current ? "bg-panel shadow-soft" : "hover:bg-muted/70", menuOpen && !current && "bg-muted/70")}>
       {current ? <span aria-hidden="true" className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-accent" /> : null}
       <div className="flex items-start">
         <button type="button" onClick={onSelect} onDoubleClick={onRename} className="flex min-w-0 flex-1 flex-col gap-1 rounded-lg py-2 pl-3 pr-1 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
@@ -2273,7 +2177,7 @@ function DocumentRow({ document, query, active, trashed, onSelect, onRename, onD
           </span>
           {snippet ? <span className="line-clamp-1 pl-7 text-[10px] text-muted-foreground">{snippet.prefix}<mark className="rounded-xs bg-amber-400/35 px-0.5 text-foreground">{snippet.match}</mark>{snippet.suffix}</span> : null}
         </button>
-        <button ref={triggerRef} type="button" aria-label={`Actions for ${document.title}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)} className={cn("inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", menuOpen && "bg-muted text-foreground")}>
+        <button ref={triggerRef} type="button" data-row-actions="" aria-label={`Actions for ${document.title}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)} className={cn("inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", menuOpen && "bg-muted text-foreground")}>
           <Ellipsis aria-hidden="true" className="h-4 w-4" />
         </button>
       </div>
@@ -2282,7 +2186,12 @@ function DocumentRow({ document, query, active, trashed, onSelect, onRename, onD
           {actions.map((action) => {
             const destructive = action.label === "Delete permanently" || action.label === "Move to Trash";
             return (
-              <button key={action.label} type="button" role="menuitem" onClick={() => { setMenuOpen(false); action.onClick(); }} className={cn("flex h-9 items-center rounded-md px-2.5 text-left text-xs transition-colors hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", destructive && "text-danger")}>{action.label}</button>
+              <button key={action.label} type="button" role="menuitem" onClick={() => {
+                // The menu item is about to go, and dialogs return focus to what had it.
+                triggerRef.current?.focus();
+                setMenuOpen(false);
+                action.onClick();
+              }} className={cn("flex h-9 items-center rounded-md px-2.5 text-left text-xs transition-colors hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", destructive && "text-danger")}>{action.label}</button>
             );
           })}
         </div>
@@ -2294,14 +2203,19 @@ function DocumentRow({ document, query, active, trashed, onSelect, onRename, onD
 function VersionsDialog({ versions, onRestore, onCompare, onClose }: { versions: readonly DocumentVersion[]; onRestore: (version: DocumentVersion) => void; onCompare: (version: DocumentVersion) => void; onClose: () => void }) {
   return (
     <DialogShell onClose={onClose} labelledBy="versions-title" className="max-w-md p-6">
-      <DialogHeader titleId="versions-title" title="Local versions" description={`A snapshot is kept at most every ${DOCUMENT_VERSION_INTERVAL_MS / 60_000} minutes while you edit. The last ${MAX_DOCUMENT_VERSIONS} stay on this device.`} closeLabel="Close local versions" onClose={onClose} />
+      <DialogHeader titleId="versions-title" title="Local versions" description={`A snapshot is kept at most every ${DOCUMENT_VERSION_INTERVAL_MS / 60_000} minutes while you edit, and before large deletions. Older ones are thinned out. All stay on this device.`} closeLabel="Close local versions" onClose={onClose} />
       {versions.length ? (
         <ul className="mt-5 max-h-64 space-y-1.5 overflow-y-auto rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" aria-label="Saved versions" tabIndex={0}>
           {versions.map((version) => {
             const label = versionTimeLabel(version.savedAt);
             return (
               <li key={version.id} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface py-1 pl-3.5 pr-1">
-                <span className="flex items-center gap-2 text-sm"><History aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />{label}</span>
+                <span className="flex items-center gap-2 text-sm"><History aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span>
+                    {label}
+                    <span className="block text-[11px] text-muted-foreground">{countWordsBounded(version.markdown).toLocaleString()} words</span>
+                  </span>
+                </span>
                 <span className="flex items-center">
                   <button type="button" onClick={() => onCompare(version)} aria-label={`Compare ${label} with the current draft`} className={cn("inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", focusRing)}><GitCompareArrows aria-hidden="true" className="h-3.5 w-3.5" />Compare</button>
                   <button type="button" onClick={() => onRestore(version)} className={cn("min-h-11 rounded-lg px-3 text-xs font-semibold text-accent transition-colors hover:bg-accent-soft", focusRing)}>Restore {label}</button>
@@ -2331,6 +2245,7 @@ function ConversionWarningBanner({ count, onReview, onDismiss }: { count: number
 
 function CommandPalette({ search, onSearch, commands, onClose }: { search: string; onSearch: (value: string) => void; commands: Array<{ label: string; hint?: string; action: () => void }>; onClose: () => void }) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
   const selectedIndex = Math.min(activeIndex, Math.max(commands.length - 1, 0));
   const runCommand = (index: number) => {
     const command = commands[index];
@@ -2338,11 +2253,71 @@ function CommandPalette({ search, onSearch, commands, onClose }: { search: strin
     command.action();
     onClose();
   };
+  const select = (index: number) => {
+    setActiveIndex(index);
+    listRef.current?.children[index]?.scrollIntoView({ block: "nearest" });
+  };
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (!commands.length) return;
+    const target = {
+      ArrowDown: (selectedIndex + 1) % commands.length,
+      ArrowUp: (selectedIndex - 1 + commands.length) % commands.length,
+      Home: 0,
+      End: commands.length - 1,
+    }[event.key];
+    if (target !== undefined) {
+      event.preventDefault();
+      select(target);
+    } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      runCommand(selectedIndex);
+    }
+  };
   return (
-    <DialogShell onClose={onClose} label="Command palette" placement="top" className="max-w-xl overflow-hidden">
-      <label className="flex h-14 items-center gap-3 border-b border-border px-4"><Command className="h-4 w-4 shrink-0 text-accent" aria-hidden /><span className="sr-only">Search commands</span><input autoFocus value={search} onChange={(event) => { onSearch(event.target.value); setActiveIndex(0); }} aria-controls="command-palette-results" aria-activedescendant={commands[selectedIndex] ? `command-${selectedIndex}` : undefined} onKeyDown={(event) => { if (event.key === "Escape") onClose(); if (!commands.length) return; if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setActiveIndex((index) => (index + (event.key === "ArrowDown" ? 1 : -1) + commands.length) % commands.length); } if (event.key === "Home") { event.preventDefault(); setActiveIndex(0); } if (event.key === "End") { event.preventDefault(); setActiveIndex(commands.length - 1); } if (event.key === "Enter") { event.preventDefault(); runCommand(selectedIndex); } }} placeholder="Type a command…" className="min-w-0 flex-1 bg-transparent text-base text-foreground outline-hidden placeholder:text-muted-foreground" /></label>
-      <div id="command-palette-results" className="max-h-[50vh] overflow-y-auto p-2" role="listbox" aria-label="Commands">{commands.length ? commands.map((command, index) => <button key={command.label} id={`command-${index}`} type="button" role="option" aria-selected={index === selectedIndex} onMouseEnter={() => setActiveIndex(index)} onClick={() => runCommand(index)} className={cn("flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", index === selectedIndex ? "bg-accent-soft text-accent" : "text-foreground")}><span className="flex min-w-0 items-center gap-2.5">{command.label === "Star Markdown Lens on GitHub" ? <Star aria-hidden="true" className="h-3.5 w-3.5 shrink-0 fill-current text-highlight" /> : null}<span className="truncate">{command.label}</span></span>{command.hint ? <kbd className="shrink-0 text-xs text-muted-foreground">{command.hint}</kbd> : null}</button>) : <p className="px-3 py-10 text-center text-sm text-muted-foreground" role="status">No matching commands.</p>}</div>
-      <div aria-hidden="true" className="flex items-center gap-4 border-t border-border bg-surface px-4 py-2.5 text-[11px] text-muted-foreground">
+    <DialogShell onClose={onClose} label="Command palette" placement="top" className="flex max-w-xl flex-col overflow-hidden">
+      <label className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4 short:h-11">
+        <Command className="h-4 w-4 shrink-0 text-accent" aria-hidden />
+        <span className="sr-only">Search commands</span>
+        <input
+          autoFocus
+          role="combobox"
+          aria-expanded="true"
+          aria-autocomplete="list"
+          value={search}
+          onChange={(event) => {
+            onSearch(event.target.value);
+            setActiveIndex(0);
+            listRef.current?.scrollTo(0, 0);
+          }}
+          aria-controls="command-palette-results"
+          aria-activedescendant={commands[selectedIndex] ? `command-${selectedIndex}` : undefined}
+          onKeyDown={onKeyDown}
+          placeholder="Type a command…"
+          className="min-w-0 flex-1 bg-transparent text-base text-foreground outline-hidden placeholder:text-muted-foreground"
+        />
+      </label>
+      <div ref={listRef} id="command-palette-results" className="max-h-[50vh] min-h-0 overflow-y-auto p-2 short:max-h-none" role="listbox" aria-label="Commands">
+        {commands.length ? commands.map((command, index) => (
+          <button
+            key={command.label}
+            id={`command-${index}`}
+            type="button"
+            role="option"
+            tabIndex={-1}
+            aria-selected={index === selectedIndex}
+            onMouseMove={() => setActiveIndex(index)}
+            onClick={() => runCommand(index)}
+            className={cn("flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", index === selectedIndex ? "bg-accent-soft text-accent" : "text-foreground")}
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              {command.label === "Star Markdown Lens on GitHub" ? <Star aria-hidden="true" className="h-3.5 w-3.5 shrink-0 fill-current text-highlight" /> : null}
+              <span className="truncate">{command.label}</span>
+            </span>
+            {command.hint ? <kbd className="shrink-0 text-xs text-muted-foreground">{command.hint}</kbd> : null}
+          </button>
+        )) : <p className="px-3 py-10 text-center text-sm text-muted-foreground" role="status">No matching commands.</p>}
+      </div>
+      <div aria-hidden="true" className="flex shrink-0 items-center gap-4 border-t border-border bg-surface px-4 py-2.5 text-[11px] text-muted-foreground short:hidden">
         <span className="flex items-center gap-1.5"><kbd>↑</kbd><kbd>↓</kbd>to navigate</span>
         <span className="flex items-center gap-1.5"><kbd>↵</kbd>to run</span>
         <span className="ml-auto flex items-center gap-1.5"><kbd>esc</kbd>to close</span>
@@ -2394,6 +2369,15 @@ function QuickExport({ label, onClick, ariaLabel }: { label: string; onClick: ()
 
 function PanelLoading({ label }: { label: string }) {
   return <div className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-accent" />{label}</div>;
+}
+
+function PanelLoadFailed({ label }: { label: string }) {
+  return (
+    <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-xs text-muted-foreground">
+      The {label} could not be downloaded. Your documents are safe on this device.
+      <button type="button" onClick={() => window.location.reload()} className={dialogCancelButton}>Reload</button>
+    </div>
+  );
 }
 
 function relativeTime(timestamp: number) {

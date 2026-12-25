@@ -61,8 +61,8 @@ type UseLocalFilesOptions = {
   persistActiveDraft: () => Promise<DocumentRecord | null | undefined>;
   /** Adds (when new) or refreshes the document in the app, then makes it active. */
   showDocument: (document: DocumentRecord, isNew: boolean) => Promise<void>;
-  /** Replaces the active editor content with text read from disk. */
-  replaceActiveMarkdown: (text: string) => void;
+  /** Replaces the text of a document that is still open, keeping the replaced text as a version. */
+  replaceKeepingDraft: (documentId: string, text: string) => Promise<boolean>;
   notify: Notify;
 };
 
@@ -78,7 +78,7 @@ export function useLocalFiles({
   markdown,
   persistActiveDraft,
   showDocument,
-  replaceActiveMarkdown,
+  replaceKeepingDraft,
   notify,
 }: UseLocalFilesOptions) {
   const supported = useSyncExternalStore(subscribeNever, isFileSystemAccessSupported, unsupportedOnServer);
@@ -197,6 +197,9 @@ export function useLocalFiles({
     });
     await showDocument(document, true);
     setLink(await linkDocument(document.id, handle, contents, folderPath ? { folderPath } : undefined));
+    if (contents.encoding) {
+      notify({ message: `“${contents.name}” is not UTF-8 (${contents.encoding}). Check that its accented characters look right; saving will convert it to UTF-8.`, tone: "info" });
+    }
   }, [notify, persistActiveDraft, setLink, showDocument]);
 
   const openFiles = useCallback(async () => {
@@ -297,7 +300,8 @@ export function useLocalFiles({
     try {
       const document = await persistActiveDraft();
       if (!document) return false;
-      const text = markdownRef.current;
+      // Not the text on screen: another document may have been opened while this one was saved.
+      const text = document.markdown;
       const link = linksRef.current[document.id];
       if (!link || options?.forceSaveAs) return await saveAs(document, text);
       return await writeLinked(document, link, text, false);
@@ -324,12 +328,12 @@ export function useLocalFiles({
         return;
       }
       setLink(result.link);
-      if (activeIdRef.current === link.documentId) replaceActiveMarkdown(result.text);
+      if (!(await replaceKeepingDraft(link.documentId, result.text))) return;
       notify({ message: `Reloaded ${link.name} from disk. Your previous draft is in Versions.`, tone: "success" });
     } catch (error) {
       reportError(error);
     }
-  }, [conflict, notify, replaceActiveMarkdown, reportError, setLink, writeLinked]);
+  }, [conflict, notify, replaceKeepingDraft, reportError, setLink, writeLinked]);
 
   /** Removes the link for a permanently deleted document. The file on disk is untouched. */
   const forgetDocument = useCallback(async (documentId: string) => {
@@ -371,7 +375,7 @@ export function useLocalFiles({
         if (cancelled || activeIdRef.current !== activeDocumentId || result.status !== "reloaded") return;
         setLink(result.link);
         if (result.text !== markdownRef.current) {
-          replaceActiveMarkdown(result.text);
+          if (!(await replaceKeepingDraft(activeDocumentId, result.text))) return;
           notify({ message: `Reloaded ${link.name} from disk.`, tone: "info" });
         }
       } catch {
@@ -386,7 +390,7 @@ export function useLocalFiles({
       window.removeEventListener("focus", onFocus);
     };
     // `links` is read through a ref: re-running on every sync would re-check after each save.
-  }, [activeDocumentId, activeLinked, notify, replaceActiveMarkdown, setLink, supported]);
+  }, [activeDocumentId, activeLinked, notify, replaceKeepingDraft, setLink, supported]);
 
   return {
     supported,

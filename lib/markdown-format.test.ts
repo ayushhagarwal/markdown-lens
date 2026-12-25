@@ -143,6 +143,29 @@ describe("formatMarkdown", () => {
     expect(formatMarkdown("Title\n---\nBody")).toBe("Title\n---\nBody\n");
   });
 
+  it("does not start a document with front matter that was not there", () => {
+    expect(formatMarkdown("***\nText\n\n---\nMore")).toBe("***\n\nText\n\n---\n\nMore\n");
+    expect(formatMarkdown("\n\n---\nText\n\n---")).toBe("***\n\nText\n\n---\n");
+  });
+
+  it("keeps rows without a pipe in their table", () => {
+    expect(formatMarkdown("| a | b |\n|---|---|\n| 1 | 2 |\nlast\n- item")).toBe(
+      "| a    | b   |\n| ---- | --- |\n| 1    | 2   |\n| last |     |\n\n- item\n",
+    );
+  });
+
+  it("leaves code alone when it quotes a fence", () => {
+    const doc = "```md\n> ```\n* a   \n> ```\n#b\n```\n";
+    expect(formatMarkdown(doc)).toBe(doc);
+    const quoted = "> ```\n> > ```\n> * a   \n> ```\n";
+    expect(formatMarkdown(quoted)).toBe(quoted);
+  });
+
+  it("numbers a list with another delimiter on its own", () => {
+    const doc = "1. a\n2. b\n\n1) c\n2) d\n";
+    expect(formatMarkdown(doc)).toBe(doc);
+  });
+
   it("collapses 3+ blank lines, keeps two, and ends with one newline", () => {
     expect(formatMarkdown("a\n\n\n\nb\n\n\nc\n\n\n")).toBe("a\n\nb\n\n\nc\n");
     expect(formatMarkdown("\n\na")).toBe("a\n");
@@ -179,5 +202,30 @@ describe("applyLintFixes", () => {
 
   it("returns the input when there is nothing to fix", () => {
     expect(applyLintFixes("ok\n", [])).toBe("ok\n");
+  });
+
+  it("leaves a math block directly under a paragraph alone", () => {
+    const doc = "The energy:\n$$\nE = a\n+ b\n- c\n$$\n\nIt costs $$5 or so\n";
+    expect(formatMarkdown(doc)).toBe(doc);
+    expect(lintMarkdown(doc).filter((issue) => issue.ruleId === "list-marker")).toEqual([]);
+  });
+
+  it("keeps nested content inside item 10", () => {
+    const items = Array.from({ length: 10 }, (_, index) => `${index < 9 ? index + 1 : 9}. item\n   - child\n\n     more`);
+    const formatted = formatMarkdown(`${items.join("\n")}\n`);
+    expect(formatted).toContain("9. item\n   - child\n\n     more\n10. item\n    - child\n\n      more\n");
+    expect(formatMarkdown(formatted)).toBe(formatted);
+  });
+
+  it("leaves lists that use one number for every item alone", () => {
+    const doc = `${Array.from({ length: 12 }, () => "1. item\n   - child").join("\n")}\n`;
+    expect(formatMarkdown(doc)).toBe(doc);
+  });
+
+  it("does not turn tags and issue numbers into headings", () => {
+    const doc = "#todo buy milk\n\n#123 fixed\n\n#FF0000\n";
+    expect(formatMarkdown(doc)).toBe(doc);
+    expect(lintMarkdown(doc)).toEqual([]);
+    expect(formatMarkdown("#Title\n")).toBe("# Title\n");
   });
 });

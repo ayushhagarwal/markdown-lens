@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { WELCOME_DOCUMENT_MARKDOWN, WELCOME_DOCUMENT_TITLE } from "@/lib/welcome-document";
 import { nextDocumentVersions } from "@/lib/document-versions";
+import { draftFingerprint, readDraftJournal, removeJournalEntry } from "@/lib/workspace/draft-journal";
 import {
   createId,
   createDocumentRecord,
@@ -10,11 +11,14 @@ import {
   type WorkspaceBackup,
 } from "@/lib/workspace/types";
 import {
+  describeImages,
+  fitBackupAssets,
   fitDocumentLimits,
   validateDocumentRecord,
   validateStoredDocumentRecord,
   validateWorkspaceBackup,
 } from "@/lib/workspace/backup-validation";
+import { normalizeMimeType } from "@/lib/asset-mime";
 import { blobToDataUrl } from "@/lib/bytes";
 
 const DATABASE_NAME = "markdown-lens-workspace";
@@ -61,32 +65,31 @@ export type WorkspaceStorageStatus =
 const memoryDocuments = new Map<string, DocumentRecord>();
 const memoryAssets = new Map<string, DocumentAsset>();
 const memoryVersions = new Map<string, DocumentVersion>();
+/** Documents as this tab last read or wrote them, for when the database itself cannot be read. */
+const knownDocuments = new Map<string, DocumentRecord>();
+/** What the memory maps held when they took over, to find what has to be written back. */
+let memoryBase = emptyMemoryState();
 const storageListeners = new Set<(status: WorkspaceStorageStatus) => void>();
 let storageStatus: WorkspaceStorageStatus = { mode: "persistent", message: null };
 let databasePromise: Promise<IDBPDatabase<MarkdownLensSchema> | null> | null = null;
+const STORAGE_RETRY_MS = 10_000;
+let storageRetry: ReturnType<typeof setTimeout> | undefined;
+
+type MemoryState = {
+  documents: Map<string, DocumentRecord>;
+  assets: Map<string, DocumentAsset>;
+  versions: Map<string, DocumentVersion>;
+};
+
+function emptyMemoryState(): MemoryState {
+  return { documents: new Map(), assets: new Map(), versions: new Map() };
+}
 
 function database() {
   if (storageStatus.mode === "memory") return Promise.resolve(null);
   if (!databasePromise) {
     try {
-      databasePromise = openDB<MarkdownLensSchema>(DATABASE_NAME, DATABASE_VERSION, {
-        upgrade(db, oldVersion) {
-          if (oldVersion < 1) {
-            const documents = db.createObjectStore("documents", { keyPath: "id" });
-            documents.createIndex("by-updated", "updatedAt");
-            const assets = db.createObjectStore("assets", { keyPath: "id" });
-            assets.createIndex("by-document", "documentId");
-          }
-          if (oldVersion < 2) {
-            const quarantine = db.createObjectStore("quarantine", { keyPath: "id" });
-            quarantine.createIndex("by-quarantined", "quarantinedAt");
-          }
-          if (oldVersion < 3) {
-            const versions = db.createObjectStore("versions", { keyPath: "id" });
-            versions.createIndex("by-document", "documentId");
-          }
-        },
-      }).catch(async () => {
+      databasePromise = openWorkspaceDatabase().catch(async () => {
         await activateMemoryFallback(null);
         return null;
       });
@@ -96,6 +99,27 @@ function database() {
     }
   }
   return databasePromise;
+}
+
+function openWorkspaceDatabase() {
+  return openDB<MarkdownLensSchema>(DATABASE_NAME, DATABASE_VERSION, {
+    upgrade(db, oldVersion) {
+      if (oldVersion < 1) {
+        const documents = db.createObjectStore("documents", { keyPath: "id" });
+        documents.createIndex("by-updated", "updatedAt");
+        const assets = db.createObjectStore("assets", { keyPath: "id" });
+        assets.createIndex("by-document", "documentId");
+      }
+      if (oldVersion < 2) {
+        const quarantine = db.createObjectStore("quarantine", { keyPath: "id" });
+        quarantine.createIndex("by-quarantined", "quarantinedAt");
+      }
+      if (oldVersion < 3) {
+        const versions = db.createObjectStore("versions", { keyPath: "id" });
+        versions.createIndex("by-document", "documentId");
+      }
+    },
+  });
 }
 
 export function subscribeToWorkspaceStorage(
@@ -127,6 +151,7 @@ export function initializeWorkspace() {
 
 async function initializeWorkspaceOnce() {
   await restoreQuarantinedDocuments();
+  await recoverJournaledDrafts();
   const records = await listDocuments({ includeDeleted: true });
   const migrationComplete = readLocalStorage(MIGRATION_KEY) === "1";
   const legacyDraft = migrationComplete ? null : readLocalStorage(LEGACY_DRAFT_KEY);
@@ -152,6 +177,40 @@ async function initializeWorkspaceOnce() {
 
   writeLocalStorage(MIGRATION_KEY, "1");
   return storageStatus;
+}
+
+/**
+ * Puts back text that an earlier page could not save before it closed. If the document was
+ * changed elsewhere since, the text becomes a separate document, so nothing is replaced.
+ */
+async function recoverJournaledDrafts() {
+  const entries = readDraftJournal();
+  // Session-only storage would lose the text again; leave the notes for a start that can keep it.
+  if (!entries.length || !(await database())) return;
+  for (const { key, draft } of entries) {
+    try {
+      const stored = await getDocument(draft.documentId);
+      if (!stored) {
+        const document = createDocumentRecord({ title: draft.title, markdown: draft.markdown });
+        await addDocument({ ...document, id: draft.documentId });
+      } else if (stored.markdown !== draft.markdown) {
+        const ownBase =
+          stored.updatedAt === draft.baseUpdatedAt || draftFingerprint(stored.markdown) === draft.savingFingerprint;
+        if (ownBase) {
+          await saveDocument(
+            { ...stored, title: draft.title, markdown: draft.markdown },
+            { expectedUpdatedAt: stored.updatedAt },
+          );
+          await recordDocumentVersion(stored.id, stored.markdown, stored.updatedAt);
+        } else {
+          await copyDocument(stored, { title: `${draft.title} (recovered draft)`, markdown: draft.markdown });
+        }
+      }
+      if (storageStatus.mode === "persistent") removeJournalEntry(key);
+    } catch {
+      // The note stays; the next start tries again.
+    }
+  }
 }
 
 export async function listDocuments({ includeDeleted = false } = {}) {
@@ -219,8 +278,40 @@ export async function saveDocument(
     },
   );
   if (conflict) throw new DocumentConflictError(conflict);
+  knownDocuments.set(next.id, next);
   announceWorkspaceChange();
   return next;
+}
+
+/** Changes the stored record in one step, so text another tab saved meanwhile is kept. */
+async function changeStoredDocument(id: string, change: (stored: DocumentRecord) => DocumentRecord) {
+  const changed = (stored: DocumentRecord) =>
+    fitDocumentLimits({ ...change(stored), updatedAt: Math.max(Date.now(), stored.updatedAt + 1) });
+  const saved = await withStorage<DocumentRecord | undefined>(
+    async (db) => {
+      const transaction = db.transaction("documents", "readwrite");
+      const stored = await transaction.store.get(id);
+      const next = stored && changed(stored);
+      if (next) await transaction.store.put(next);
+      await transaction.done;
+      return next;
+    },
+    () => {
+      const stored = memoryDocuments.get(id);
+      const next = stored && changed(stored);
+      if (next) memoryDocuments.set(id, next);
+      return next;
+    },
+  );
+  if (saved) {
+    knownDocuments.set(id, saved);
+    announceWorkspaceChange();
+  }
+  return saved;
+}
+
+export function renameDocument(id: string, title: string) {
+  return changeStoredDocument(id, (stored) => ({ ...stored, title }));
 }
 
 export async function addDocument(input: DocumentRecord) {
@@ -341,21 +432,22 @@ export async function copyDocument(
   return copy;
 }
 
-export async function moveDocumentToTrash(id: string) {
-  const document = await getDocument(id);
-  if (!document) return;
-  await saveDocument({ ...document, deletedAt: Date.now() });
+export function moveDocumentToTrash(id: string) {
+  return changeStoredDocument(id, (stored) => ({ ...stored, deletedAt: Date.now() }));
 }
 
-export async function restoreDocument(id: string) {
-  const document = await getDocument(id);
-  if (!document) return;
+export function restoreDocument(id: string) {
+  return changeStoredDocument(id, withoutDeletedAt);
+}
+
+function withoutDeletedAt(document: DocumentRecord) {
   const restored = { ...document };
   delete restored.deletedAt;
-  await saveDocument(restored);
+  return restored;
 }
 
 export async function permanentlyDeleteDocument(id: string) {
+  knownDocuments.delete(id);
   await withStorage(
     async (db) => {
       const transaction = db.transaction(["documents", "assets", "versions", "quarantine"], "readwrite");
@@ -442,8 +534,8 @@ export async function getDocumentAssets(documentId: string, assetIds: readonly s
 }
 
 /**
- * Builds a workspace backup. Documents that a backup cannot hold are left out, and their
- * titles returned so the caller can say so.
+ * Builds a workspace backup. Documents and images that a backup cannot hold are left out, and
+ * the documents' titles and number of images returned so the caller can say so.
  */
 export async function exportWorkspace() {
   const [rawDocuments, rawAssets] = await withStorage(
@@ -466,7 +558,7 @@ export async function exportWorkspace() {
     return owner?.assetIds.includes(asset.id) ?? false;
   });
   const exportedAssetIds = new Set(assets.map((asset) => asset.id));
-  const backup: WorkspaceBackup = {
+  const complete: WorkspaceBackup = {
     format: "markdown-lens-workspace",
     version: 1,
     exportedAt: new Date().toISOString(),
@@ -475,68 +567,117 @@ export async function exportWorkspace() {
       assetIds: document.assetIds.filter((assetId) => exportedAssetIds.has(assetId)),
     })),
     assets: await Promise.all(
-      assets.map(async ({ blob, ...asset }) => ({ ...asset, dataUrl: await blobToDataUrl(blob) })),
+      assets.map(async ({ blob, ...asset }) => {
+        // Restoring needs one spelling of the type, in both places.
+        const mimeType = normalizeMimeType(asset.mimeType);
+        return { ...asset, mimeType, dataUrl: await blobToDataUrl(blob.slice(0, blob.size, mimeType)) };
+      }),
     ),
   };
-  return { backup, omittedTitles };
+  return { ...fitBackupAssets(complete), omittedTitles };
 }
 
-export async function importWorkspace(value: unknown) {
-  const { backup } = validateWorkspaceBackup(value);
+export type WorkspaceImportResult = {
+  /** Documents that were missing, or in Trash, and are back. */
+  restored: number;
+  /** Documents that differ from the one already here, added next to it. */
+  copied: number;
+  /** Documents that are here already with the same text. */
+  unchanged: number;
+  /** Images in the backup that cannot be restored, such as SVG from older versions. */
+  omittedImages: number;
+};
+
+/** Adds a backup's documents to the workspace. Nothing that is already here is replaced. */
+export async function importWorkspace(value: unknown): Promise<WorkspaceImportResult> {
+  const { backup: fitted, omittedImages } = fitBackupAssets(value);
+  const { backup } = validateWorkspaceBackup(fitted);
   const assets = backup.assets.map(({ dataUrl, ...asset }) => ({
     ...asset,
     blob: dataUrlToBlob(dataUrl),
   }));
-
-  const db = await database();
-  if (!db) {
-    importIntoMemory(backup.documents, assets);
-    return;
-  }
-  await importIntoDatabase(db, backup.documents, assets);
+  const result = await withStorage(
+    async (db) => {
+      const transaction = db.transaction(["documents", "assets"], "readwrite");
+      const documentStore = transaction.objectStore("documents");
+      const assetStore = transaction.objectStore("assets");
+      const [stored, assetKeys] = await Promise.all([documentStore.getAll(), assetStore.getAllKeys()]);
+      const plan = planImport(stored, new Set(assetKeys), backup.documents, assets);
+      await Promise.all([
+        ...plan.documents.map((document) => documentStore.put(document)),
+        ...plan.assets.map((asset) => assetStore.put(asset)),
+        transaction.done,
+      ]);
+      return plan.result;
+    },
+    () => {
+      const plan = planImport([...memoryDocuments.values()], new Set(memoryAssets.keys()), backup.documents, assets);
+      for (const document of plan.documents) memoryDocuments.set(document.id, document);
+      for (const asset of plan.assets) memoryAssets.set(asset.id, asset);
+      return plan.result;
+    },
+  );
   announceWorkspaceChange();
+  return { ...result, omittedImages };
 }
 
-async function importIntoDatabase(
-  db: IDBPDatabase<MarkdownLensSchema>,
-  documents: DocumentRecord[],
-  assets: DocumentAsset[],
+function planImport(
+  stored: readonly DocumentRecord[],
+  storedAssetIds: ReadonlySet<string>,
+  incoming: readonly DocumentRecord[],
+  incomingAssets: readonly DocumentAsset[],
 ) {
-  try {
-    const transaction = db.transaction(["documents", "assets"], "readwrite");
-    const [documentKeys, assetKeys] = await Promise.all([
-      transaction.objectStore("documents").getAllKeys(),
-      transaction.objectStore("assets").getAllKeys(),
-    ]);
-    assertNoImportCollisions(
-      documents,
-      assets,
-      new Set([...documentKeys, ...assetKeys]),
-    );
-    try {
-      for (const document of documents) {
-        await transaction.objectStore("documents").put(document);
-      }
-      for (const asset of assets) await transaction.objectStore("assets").put(asset);
-      await transaction.done;
-    } catch (error) {
-      transaction.abort();
-      throw error;
+  const storedById = new Map(stored.map((document) => [document.id, document]));
+  const documents: DocumentRecord[] = [];
+  const assets: DocumentAsset[] = [];
+  const result = { restored: 0, copied: 0, unchanged: 0 };
+
+  const add = (document: DocumentRecord, source: DocumentRecord) => {
+    const ids = new Map<string, string>();
+    for (const asset of incomingAssets) {
+      if (asset.documentId !== source.id) continue;
+      const id = document.id !== source.id || storedAssetIds.has(asset.id) ? createId() : asset.id;
+      ids.set(asset.id, id);
+      assets.push({ ...asset, id, documentId: document.id });
     }
-  } catch (error) {
-    if (error instanceof WorkspaceImportCollisionError) throw error;
-    await activateMemoryFallback(db);
-    importIntoMemory(documents, assets);
+    documents.push(fitDocumentLimits({ ...document, assetIds: source.assetIds.map((id) => ids.get(id) ?? id) }));
+  };
+
+  for (const document of incoming) {
+    const current = storedById.get(document.id);
+    if (!current) {
+      add(document, document);
+      result.restored += 1;
+    } else if (current.markdown === document.markdown) {
+      if (current.deletedAt !== undefined && document.deletedAt === undefined) {
+        documents.push({ ...withoutDeletedAt(current), updatedAt: Math.max(Date.now(), current.updatedAt + 1) });
+        result.restored += 1;
+      } else {
+        result.unchanged += 1;
+      }
+    } else {
+      const title = `${document.title} (from backup)`;
+      if (stored.some((item) => item.title === title && item.markdown === document.markdown)) {
+        // This backup was restored before.
+        result.unchanged += 1;
+        continue;
+      }
+      add({ ...document, id: createId(), title }, document);
+      result.copied += 1;
+    }
   }
+  return { documents, assets, result };
 }
 
-class WorkspaceImportCollisionError extends Error {
-  constructor() {
-    super(
-      "This backup contains IDs that already exist in the workspace. No records were restored.",
-    );
-    this.name = "WorkspaceImportCollisionError";
-  }
+export function describeWorkspaceImport({ restored, copied, unchanged, omittedImages }: WorkspaceImportResult) {
+  const count = (amount: number) => `${amount.toLocaleString()} document${amount === 1 ? "" : "s"}`;
+  const parts = [
+    restored ? `Restored ${count(restored)}.` : "",
+    copied ? `Added ${count(copied)} as ${copied === 1 ? "a copy" : "copies"}, because the text here is different.` : "",
+    unchanged ? `${count(unchanged)} ${unchanged === 1 ? "was" : "were"} already here.` : "",
+    omittedImages ? `Left out ${describeImages(omittedImages)} of a type or size that can’t be restored.` : "",
+  ].filter(Boolean);
+  return parts.join(" ") || "This backup has no documents.";
 }
 
 async function readValidDocuments(db: IDBPDatabase<MarkdownLensSchema>) {
@@ -565,6 +706,8 @@ async function readValidDocuments(db: IDBPDatabase<MarkdownLensSchema>) {
     }
   }
   await transaction.done;
+  knownDocuments.clear();
+  for (const record of validRecords) knownDocuments.set(record.id, record);
   return validRecords;
 }
 
@@ -613,19 +756,6 @@ function isStoredDocumentAsset(value: unknown): value is DocumentAsset {
   );
 }
 
-function assertNoImportCollisions(
-  documents: DocumentRecord[],
-  assets: DocumentAsset[],
-  existingIds: Set<string>,
-) {
-  if (
-    documents.some((document) => existingIds.has(document.id)) ||
-    assets.some((asset) => existingIds.has(asset.id))
-  ) {
-    throw new WorkspaceImportCollisionError();
-  }
-}
-
 async function replaceDocumentVersions(documentId: string, versions: readonly DocumentVersion[]) {
   await withStorage(
     async (db) => {
@@ -656,16 +786,6 @@ function isStoredDocumentVersion(value: unknown): value is DocumentVersion {
     && typeof version.savedAt === "number";
 }
 
-function importIntoMemory(documents: DocumentRecord[], assets: DocumentAsset[]) {
-  assertNoImportCollisions(
-    documents,
-    assets,
-    new Set([...memoryDocuments.keys(), ...memoryAssets.keys()]),
-  );
-  for (const document of documents) memoryDocuments.set(document.id, document);
-  for (const asset of assets) memoryAssets.set(asset.id, asset);
-}
-
 async function withStorage<T>(
   persistent: (db: IDBPDatabase<MarkdownLensSchema>) => Promise<T>,
   memory: () => T | Promise<T>,
@@ -675,19 +795,37 @@ async function withStorage<T>(
   try {
     return await persistent(db);
   } catch {
-    await activateMemoryFallback(db);
-    return memory();
+    // Browsers close idle or damaged connections, so one failure says little: try a new one.
+    const reopened = await reopenDatabase(db);
+    if (!reopened) return memory();
+    try {
+      return await persistent(reopened);
+    } catch {
+      await activateMemoryFallback(reopened);
+      return memory();
+    }
   }
+}
+
+async function reopenDatabase(failed: IDBPDatabase<MarkdownLensSchema>) {
+  const current = await database();
+  // Another operation may have reopened it already.
+  if (current !== failed) return current;
+  failed.close();
+  databasePromise = null;
+  return database();
 }
 
 async function activateMemoryFallback(db: IDBPDatabase<MarkdownLensSchema> | null) {
   if (storageStatus.mode === "memory") return;
+  for (const [id, document] of knownDocuments) memoryDocuments.set(id, document);
   if (db) {
     try {
       const [documents, assets] = await Promise.all([
         db.getAll("documents"),
         db.getAll("assets"),
       ]);
+      memoryDocuments.clear();
       for (const document of documents as unknown[]) {
         try {
           const validated = validateStoredDocumentRecord(document);
@@ -704,17 +842,110 @@ async function activateMemoryFallback(db: IDBPDatabase<MarkdownLensSchema> | nul
         if (isStoredDocumentAsset(asset)) memoryAssets.set(asset.id, asset);
       }
     } catch {
-      // Retain any records already copied into the in-memory workspace.
+      // Keep the documents this tab already knows.
     }
     db.close();
   }
+  if ((storageStatus as WorkspaceStorageStatus).mode === "memory") return;
+  memoryBase = currentMemoryState();
   databasePromise = Promise.resolve(null);
   storageStatus = {
     mode: "memory",
     message:
-      "Persistent browser storage is unavailable. Changes will last only until this page is closed or reloaded. Export a workspace backup to keep a copy.",
+      "Persistent browser storage is unavailable. Changes will last only until this page is closed or reloaded, unless storage starts working again. Export a workspace backup to keep a copy.",
   };
   for (const listener of storageListeners) listener(storageStatus);
+  scheduleStorageRetry();
+}
+
+function currentMemoryState(): MemoryState {
+  return { documents: new Map(memoryDocuments), assets: new Map(memoryAssets), versions: new Map(memoryVersions) };
+}
+
+/** True when this session holds changes that only this page's memory has. */
+export function hasUnstoredChanges() {
+  if (storageStatus.mode !== "memory") return false;
+  for (const [id, document] of memoryDocuments) {
+    if (memoryBase.documents.get(id) !== document && document.markdown !== WELCOME_DOCUMENT_MARKDOWN) return true;
+  }
+  return [...memoryBase.documents.keys()].some((id) => !memoryDocuments.has(id));
+}
+
+function scheduleStorageRetry() {
+  clearTimeout(storageRetry);
+  storageRetry = setTimeout(() => {
+    void retryPersistentStorage().then((recovered) => {
+      if (!recovered) scheduleStorageRetry();
+    });
+  }, STORAGE_RETRY_MS);
+}
+
+/** Writes what this session kept in memory to the database, and goes back to it. False while it still fails. */
+export async function retryPersistentStorage() {
+  if (storageStatus.mode !== "memory") return true;
+  let db: IDBPDatabase<MarkdownLensSchema> | undefined;
+  try {
+    db = await openWorkspaceDatabase();
+    let target: MemoryState;
+    do {
+      target = currentMemoryState();
+      await writeMemoryChanges(db, memoryBase, target);
+      memoryBase = target;
+      // Repeats when something was saved to memory while this was writing.
+    } while (!sameEntries(target.documents, memoryDocuments) || !sameEntries(target.assets, memoryAssets) || !sameEntries(target.versions, memoryVersions));
+  } catch {
+    db?.close();
+    return false;
+  }
+  clearTimeout(storageRetry);
+  databasePromise = Promise.resolve(db);
+  storageStatus = { mode: "persistent", message: null };
+  memoryDocuments.clear();
+  memoryAssets.clear();
+  memoryVersions.clear();
+  memoryBase = emptyMemoryState();
+  for (const listener of storageListeners) listener(storageStatus);
+  announceWorkspaceChange();
+  return true;
+}
+
+function sameEntries<T>(left: Map<string, T>, right: Map<string, T>) {
+  return left.size === right.size && [...left].every(([key, value]) => right.get(key) === value);
+}
+
+async function writeMemoryChanges(db: IDBPDatabase<MarkdownLensSchema>, base: MemoryState, target: MemoryState) {
+  const transaction = db.transaction(["documents", "assets", "versions"], "readwrite");
+  const documents = transaction.objectStore("documents");
+  const assets = transaction.objectStore("assets");
+  const versions = transaction.objectStore("versions");
+  const stored = new Map((await documents.getAll()).map((document) => [document.id, document]));
+  const writes: Promise<unknown>[] = [];
+
+  for (const [id, document] of target.documents) {
+    const before = base.documents.get(id);
+    if (before === document) continue;
+    // The welcome text this session started with has no place among documents that were there all along.
+    if (!before && stored.size && document.markdown === WELCOME_DOCUMENT_MARKDOWN) continue;
+    const current = stored.get(id);
+    if (current && current.updatedAt !== before?.updatedAt && current.markdown !== document.markdown) {
+      const copy = { ...document, id: createId(), title: `${document.title} (edited in another tab)` };
+      const copiedAssets = [...target.assets.values()]
+        .filter((asset) => asset.documentId === id && document.assetIds.includes(asset.id))
+        .map((asset) => ({ ...asset, id: createId(), documentId: copy.id }));
+      copy.assetIds = copiedAssets.map((asset) => asset.id);
+      writes.push(documents.put(copy), ...copiedAssets.map((asset) => assets.put(asset)));
+      continue;
+    }
+    writes.push(documents.put(document));
+  }
+  for (const [id, document] of base.documents) {
+    if (!target.documents.has(id) && stored.get(id)?.updatedAt === document.updatedAt) writes.push(documents.delete(id));
+  }
+  for (const [store, from, to] of [[assets, base.assets, target.assets], [versions, base.versions, target.versions]] as const) {
+    for (const [id, value] of to) if (from.get(id) !== value) writes.push(store.put(value as never));
+    for (const id of from.keys()) if (!to.has(id)) writes.push(store.delete(id));
+  }
+  await Promise.all([...writes, transaction.done]);
 }
 
 function readLocalStorage(key: string) {

@@ -2,12 +2,21 @@
 
 import { useEffect, useRef } from "react";
 
-export function ServiceWorkerRegister({ onUpdate }: { onUpdate: (applyUpdate: () => void) => void }) {
+export function ServiceWorkerRegister({
+  onUpdate,
+  preload,
+}: {
+  onUpdate: (applyUpdate: () => void) => void;
+  /** Loads parts of the editor that are not on screen yet, so they are cached for offline use too. */
+  preload: () => Promise<void>;
+}) {
   const onUpdateRef = useRef(onUpdate);
+  const preloadRef = useRef(preload);
 
   useEffect(() => {
     onUpdateRef.current = onUpdate;
-  }, [onUpdate]);
+    preloadRef.current = preload;
+  }, [onUpdate, preload]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator) || process.env.NODE_ENV !== "production") return;
@@ -49,7 +58,7 @@ export function ServiceWorkerRegister({ onUpdate }: { onUpdate: (applyUpdate: ()
           });
         }
         if (!disposed) {
-          await import("mermaid").catch(() => undefined);
+          await Promise.all([import("mermaid").catch(() => undefined), preloadRef.current()]);
           const loadedAssets = performance
             .getEntriesByType("resource")
             .map((entry) => entry.name)

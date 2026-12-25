@@ -14,7 +14,7 @@ export type MarkdownFormatOptions = {
   alignTables?: boolean;
   /** Normalise `*` and `+` bullets to `-` (default true). */
   normalizeListMarkers?: boolean;
-  /** Renumber ordered lists sequentially from their first number (default true). */
+  /** Renumber ordered lists sequentially, unless every item uses the same number (default true). */
   renumberLists?: boolean;
 };
 
@@ -31,9 +31,9 @@ export function formatMarkdown(markdown: string, options: MarkdownFormatOptions 
   const normalizeMarkers = options.normalizeListMarkers !== false;
   const renumber = options.renumberLists !== false;
   const eol = markdown.includes("\r\n") ? "\r\n" : "\n";
-  const { lines } = scanMarkdown(markdown);
+  const scanned = scanMarkdown(markdown).lines;
+  const lines = renumber ? renumberLists(scanned) : scanned;
   const out: string[] = [];
-  const listCounters = new Map<number, number>();
   let pendingBlanks = 0;
   let blankAfter = false;
 
@@ -97,7 +97,8 @@ export function formatMarkdown(markdown: string, options: MarkdownFormatOptions 
     if (line.role === "hr" && isThematicBreak(line.content)) {
       const previous = lines[index - 1];
       const afterParagraph = previous?.kind === "text" && previous.role === "paragraph";
-      if (isTopLevel(line)) emit("---", true, true);
+      // `---` on the first line would open front matter.
+      if (isTopLevel(line)) emit(out.length ? "---" : "***", true, true);
       else if (!afterParagraph) emit(quote + leadingWhitespace(line.content) + "---");
       else emit(line.text.trimEnd());
       continue;
@@ -107,23 +108,6 @@ export function formatMarkdown(markdown: string, options: MarkdownFormatOptions 
     const item = line.item;
     if (item && !item.ordered && normalizeMarkers && item.marker !== "-" && !item.empty) {
       content = content.slice(0, item.markerStart) + "-" + content.slice(item.markerEnd);
-    } else if (item?.ordered && renumber) {
-      const position = listCounters.get(item.listId);
-      const first = position === undefined;
-      const expected = first ? item.number : position;
-      listCounters.set(item.listId, expected + 1);
-      if (!first && expected !== item.number) {
-        const digits = String(expected);
-        const oldLength = item.markerEnd - 1 - item.markerStart;
-        const growth = digits.length - oldLength;
-        const spacing = item.spacing > 1 && growth > 0 ? Math.max(1, item.spacing - growth) : item.spacing;
-        content =
-          content.slice(0, item.markerStart) +
-          digits +
-          item.marker +
-          content.slice(item.markerEnd, item.markerEnd + spacing) +
-          content.slice(item.markerEnd + item.spacing);
-      }
     }
 
     let text = quote + content;
@@ -136,6 +120,52 @@ export function formatMarkdown(markdown: string, options: MarkdownFormatOptions 
   }
 
   return out.length ? out.join(eol) + eol : "";
+}
+
+/**
+ * Numbers each ordered list from its first item. Where a longer number moves an item's text to
+ * the right, everything nested in that item moves with it, so it stays nested.
+ */
+function renumberLists(lines: readonly ScannedLine[]): ScannedLine[] {
+  const numbers = new Map<number, Set<number>>();
+  for (const { item } of lines) {
+    if (item?.ordered) numbers.set(item.listId, (numbers.get(item.listId) ?? new Set()).add(item.number));
+  }
+  const counters = new Map<number, number>();
+  /** Items whose text moved. `column` is where that text started before. */
+  let moved: { column: number; by: number; quoteDepth: number }[] = [];
+
+  return lines.map((line) => {
+    const { item } = line;
+    if (line.kind !== "blank") {
+      moved = moved.filter(({ column, quoteDepth }) => line.indent >= column && line.quoteDepth === quoteDepth);
+    }
+    const shift = line.kind === "blank" ? 0 : moved.reduce((total, { by }) => total + by, 0);
+    let content = " ".repeat(shift) + line.content;
+    let next = item;
+    if (item) next = { ...item, markerStart: item.markerStart + shift, markerEnd: item.markerEnd + shift };
+
+    // `1. 1. 1.` is a valid style that Markdown numbers by itself.
+    if (item?.ordered && next && (numbers.get(item.listId)?.size ?? 0) > 1) {
+      const number = counters.get(item.listId) ?? item.number;
+      counters.set(item.listId, number + 1);
+      const digits = String(number);
+      const growth = digits.length - (item.markerEnd - 1 - item.markerStart);
+      if (number !== item.number) {
+        // The spaces after the marker absorb the difference where they can.
+        const spacing = item.empty ? item.spacing : Math.min(4, Math.max(1, item.spacing - growth));
+        const by = growth + spacing - item.spacing;
+        if (by > 0) {
+          const column = line.indent + (item.markerEnd - item.markerStart) + item.spacing;
+          moved.push({ column, by, quoteDepth: line.quoteDepth });
+        }
+        content = `${content.slice(0, next.markerStart)}${digits}${item.marker}${" ".repeat(spacing)}${content.slice(next.markerEnd + item.spacing)}`;
+        next = { ...next, number, markerEnd: next.markerEnd + growth, spacing };
+      }
+    }
+    if (content === line.content) return line;
+    return { ...line, content, text: line.text.slice(0, line.prefix) + content, item: next };
+  });
 }
 
 /** Returns the non-overlapping fixes of `issues`, sorted by position. */

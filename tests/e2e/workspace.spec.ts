@@ -115,8 +115,9 @@ test("preview keeps internal links in context and external links safe", async ({
   await expect(preview.getByRole("link", { name: /Protocol-relative/ })).toHaveAttribute("target", "_blank");
 });
 
-test("editor header shows File types control on desktop", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === "mobile", "desktop lg viewport control");
+test("editor header shows File types control on wide screens", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "wide-screen control");
+  await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto("/editor");
   const fileTypes = page.getByRole("button", { name: "File types" });
   await expect(fileTypes).toBeVisible();
@@ -328,6 +329,8 @@ test("workspace toggles expose their expanded state", async ({ page }, testInfo)
   await exportToggle.click();
   await page.locator("#main").click({ position: { x: 16, y: 16 } });
   await expect(exportMenu).toBeHidden();
+  // The top bar has room for this one only on wide screens.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await expect(page.getByRole("button", { name: "File types", exact: true })).toHaveAttribute("aria-haspopup", "dialog");
 });
 
@@ -411,7 +414,7 @@ test("documents persist independently across immediate switches, rename, trash, 
   await expect(documents.getByRole("button", { name: /^MD Untitled document/ })).toBeVisible();
   await editor.fill("# First independent draft");
   await expect(page.locator(".markdown-body").getByRole("heading", { name: "First independent draft" })).toBeVisible();
-  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("banner").getByText("Saved locally", { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(documents.getByRole("button", { name: /^MD First independent draft/ })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "New document" }).first().click();
   await expect(documents.getByRole("button", { name: /^MD Untitled document/ })).toBeVisible();
@@ -717,7 +720,7 @@ test("writing controls keep focus, type size, search hits, and local versions", 
   await page.getByRole("button", { name: "New document" }).first().click();
   await expect(documents.getByRole("button", { name: /^MD Untitled document/ })).toBeVisible();
   await editor.fill("# Version one");
-  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
+  await expect(page.getByRole("banner").getByText("Saved locally", { exact: true })).toBeVisible();
   await editor.fill("# Version two");
   await expect(page.getByRole("heading", { name: "Version two" })).toBeVisible();
   await page.getByRole("button", { name: "Versions", exact: true }).click();
@@ -857,11 +860,11 @@ test("an edit undone before autosave does not leave the status on Saving", async
   await expect(documents.getByRole("button", { name: /^MD Untitled document/ })).toBeVisible();
   const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
   await editor.fill("# Draft");
-  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
+  await expect(page.getByRole("banner").getByText("Saved locally", { exact: true })).toBeVisible();
   await editor.press("End");
   await editor.press("x");
   await editor.press("Backspace");
-  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
+  await expect(page.getByRole("banner").getByText("Saved locally", { exact: true })).toBeVisible();
 });
 
 test("versions open a side-by-side comparison", async ({ page }, testInfo) => {
@@ -872,7 +875,7 @@ test("versions open a side-by-side comparison", async ({ page }, testInfo) => {
   await expect(documents.getByRole("button", { name: /^MD Untitled document/ })).toBeVisible();
   const editor = page.locator('.cm-content[contenteditable="true"]:visible').first();
   await editor.fill("# Version one");
-  await expect(page.getByText("Saved locally", { exact: true })).toBeVisible();
+  await expect(page.getByRole("banner").getByText("Saved locally", { exact: true })).toBeVisible();
   await editor.fill("# Version two");
   await expect(page.getByRole("heading", { name: "Version two" })).toBeVisible();
   await page.getByRole("button", { name: "Versions", exact: true }).click();

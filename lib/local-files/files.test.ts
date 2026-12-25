@@ -61,6 +61,14 @@ describe("unsupported browsers", () => {
   });
 });
 
+test("reads files that are not UTF-8 without damaging accented characters", async () => {
+  const latin1 = Uint8Array.from([0x43, 0x61, 0x66, 0xe9]);
+  const { handle } = mockFileHandle("menu.md", { text: "", bytes: latin1, lastModified: 1 });
+  expect(await readFileHandle(handle)).toMatchObject({ text: "Café", encoding: "windows-1252" });
+  const { handle: utf8 } = mockFileHandle("menu.md", { text: "Café", lastModified: 1 });
+  expect(await readFileHandle(utf8)).not.toHaveProperty("encoding");
+});
+
 describe("pickers", () => {
   test("opens the chosen files with their text and metadata", async () => {
     const first = mockFileHandle("a.md", { text: "# A", lastModified: 10 });

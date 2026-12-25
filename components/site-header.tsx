@@ -127,7 +127,7 @@ export function SiteHeader({ wide = false }: { wide?: boolean }) {
       {open ? (
         <>
           <button type="button" aria-label="Close navigation" onClick={() => closeMenu(true)} className="overlay-in fixed inset-0 top-16 z-40 h-dvh bg-black/45 md:hidden" />
-          <div ref={menuRef} id="site-mobile-menu" role="dialog" aria-modal="true" aria-label="Mobile navigation" className="pop-in fixed inset-x-3 top-18 z-50 rounded-2xl border border-border bg-panel p-3 shadow-lift md:hidden">
+          <div ref={menuRef} id="site-mobile-menu" role="dialog" aria-modal="true" aria-label="Mobile navigation" className="pop-in fixed inset-x-3 top-18 z-50 max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-panel p-3 shadow-lift md:hidden">
           <nav className="grid gap-1" aria-label="Mobile navigation">
             {primaryNav.map((link) => (
               <Link key={link.href} href={link.href} aria-current={pathname === link.href ? "page" : undefined} onClick={() => setOpen(false)} className={cn("rounded-xl px-4 py-3 text-base font-medium hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", pathname === link.href && "bg-muted text-foreground")}>

@@ -154,6 +154,16 @@ describe("findTableAt", () => {
     for (let offset = 0; offset <= fenced.length; offset += 1) expect(findTableAt(fenced, offset)).toBeNull();
   });
 
+  it("ignores tables in comments, HTML blocks and indented code", () => {
+    const table = "| a | b |\n| - | - |\n| 1 | 2 |";
+    for (const markdown of [`<!--\n${table}\n-->`, `<pre>\n${table}\n</pre>`, `<div>\n${table}\n</div>`, table.replace(/^/gm, "\t")]) {
+      for (let offset = 0; offset <= markdown.length; offset += 1) expect(findTableAt(markdown, offset)).toBeNull();
+    }
+    const after = `<!-- note -->\n${table}\n<!-- end -->`;
+    const range = findTableAt(after, after.indexOf("| 1"));
+    expect(after.slice(range?.from, range?.to)).toBe(table);
+  });
+
   it("finds a table after a fenced block and among several tables", () => {
     const markdown = ["```", "| x |", "| - |", "```", "| a |", "| - |", "", "| b |", "| - |", "| 2 |"].join("\n");
     expect(findTableAt(markdown, markdown.indexOf("| a"))?.table.headers).toEqual(["a"]);
