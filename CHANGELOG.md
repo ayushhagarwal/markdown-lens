@@ -2,7 +2,23 @@
 
 All notable Markdown Lens changes are documented here.
 
-## Unreleased
+## v2.5.0 - 2026-12-25
+
+Fixes for lost and overwritten text, safer backups, formatting shortcuts and a better fit on small screens.
+
+### Added
+
+- Shortcuts for bold (`Cmd/Ctrl+B`), italic (`Cmd/Ctrl+I`), code (`Cmd/Ctrl+E`), strikethrough (`Cmd/Ctrl+Shift+X`) and links (`Cmd/Ctrl+Shift+K`). Typing a Markdown marker over selected text wraps it.
+- Undo after moving a document to Trash.
+
+### Changed
+
+- Restoring a backup adds its documents to the ones already here instead of being refused. A document whose text is different is added as a copy.
+- Versions reach back for months, with fewer kept the older they get, and one is kept before a large deletion. Each shows its date and time.
+- Phones and computers use the same editor and preview, so switching panes keeps your place and undo history, and the outline works on phones.
+- Menus, dialogs, the top bar and the table editor fit small screens. The File types button shows only on wide ones.
+- The preview of a long document updates after a pause in typing, so typing stays quick.
+- Compare wraps long lines.
 
 ### Fixed
 
@@ -22,6 +38,13 @@ All notable Markdown Lens changes are documented here.
 - Converting a file dated before 1970 no longer makes its document disappear after a reload. Documents lost that way come back.
 - Format document keeps table rows without a pipe in their table, leaves code that quotes a fence alone, numbers `1.` and `1)` lists separately, and no longer turns a line at the top into front matter.
 - The table editor no longer opens on tables inside comments, HTML and indented code, where it could remove the closing tag.
+- Renaming, trashing and restoring a document no longer overwrite text saved in another tab.
+- A document's title follows its first heading as you type. It used to stop after the first letter.
+- When browser storage fails, the app keeps trying and saves what it kept in memory once storage works again.
+- Text files that are not UTF-8 open with the right characters, and a message says that saving converts them.
+- Format document leaves math, nested lists and HTML tags as they are, and keeps the cursor and scroll position.
+- The Mac's own Ctrl shortcuts, such as Ctrl+K and Ctrl+N, work in the editor.
+- Focus returns to where it was after closing a dialog, the command palette or a menu, and screen readers announce the editor by name.
 
 ## v2.4.0 - 2026-12-23
 
