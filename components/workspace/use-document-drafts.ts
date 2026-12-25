@@ -1,17 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { ToastTone } from "@/components/workspace/toast";
+import { removesMuchText } from "@/lib/document-versions";
 import { getDocumentTitle } from "@/lib/editor-utils";
 import {
   addDocument,
   copyDocument,
   DocumentConflictError,
+  hasUnstoredChanges,
   listDocuments,
   moveDocumentToTrash,
   permanentlyDeleteDocument,
   putAssets,
   recordDocumentVersion,
+  renameDocument,
   restoreDocument,
   saveDocument,
   subscribeToWorkspaceChanges,
@@ -38,6 +41,16 @@ type UseDocumentDraftsOptions = {
   notify: (notice: { message: string; tone?: ToastTone }) => void;
 };
 
+/**
+ * The title `document` gets with this text. A title that came from the first heading keeps
+ * following it; one that somebody typed, or a file name, stays.
+ */
+function titleFor(document: DocumentRecord, text: string) {
+  if (document.markdown === text) return document.title;
+  const automatic = document.title === UNTITLED || document.title === getDocumentTitle(document.markdown);
+  return automatic ? getDocumentTitle(text) : document.title;
+}
+
 const isDirty = (draft: Draft): draft is Draft & { document: DocumentRecord } =>
   draft.document !== undefined && draft.document.markdown !== draft.markdown;
 
@@ -49,7 +62,8 @@ const isDirty = (draft: Draft): draft is Draft & { document: DocumentRecord } =>
  * document can never be saved to another. Writes and list reads run one at a time in a queue.
  */
 export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDraftsOptions) {
-  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
+  /** As stored; only the open document's title can be ahead of its record. */
+  const [records, setDocuments] = useState<DocumentRecord[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [markdown, setMarkdown] = useState("");
   const [editorSession, setEditorSession] = useState(0);
@@ -69,9 +83,20 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
   const unsavedSinceRef = useRef<number | null>(null);
   const lastEditRef = useRef(0);
 
+  const activeRecord = useMemo(() => records.find((document) => document.id === activeId), [activeId, records]);
+  // Deferred: finding the heading parses the text, which must not hold up typing.
+  const titledMarkdown = useDeferredValue(markdown);
+  const activeTitle = useMemo(
+    () => (activeRecord ? titleFor(activeRecord, titledMarkdown) : UNTITLED),
+    [activeRecord, titledMarkdown],
+  );
   const activeDocument = useMemo(
-    () => documents.find((document) => document.id === activeId),
-    [activeId, documents],
+    () => (activeRecord && activeRecord.title !== activeTitle ? { ...activeRecord, title: activeTitle } : activeRecord),
+    [activeRecord, activeTitle],
+  );
+  const documents = useMemo(
+    () => (activeDocument === activeRecord ? records : records.map((item) => (item === activeRecord ? activeDocument! : item))),
+    [activeDocument, activeRecord, records],
   );
 
   /** Runs storage work after everything queued before it. Queued work must not wait for the queue. */
@@ -102,7 +127,7 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
 
   /** Saves text as `document`. Returns the stored record, or null when it could not be saved. */
   const writeDraft = useCallback(async (document: DocumentRecord, text: string): Promise<DocumentRecord | null> => {
-    const base = newestRecord(document);
+    let base = newestRecord(document);
     if (base.markdown === text) {
       settleJournal(base.id, text);
       setSaveState((state) => (state === "saving" ? "saved" : state));
@@ -111,13 +136,18 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
     setSaveState("saving");
     savingRef.current = { documentId: base.id, markdown: text };
     try {
-      const saved = await saveDocument(
-        { ...base, title: base.title === UNTITLED ? getDocumentTitle(text) : base.title, markdown: text },
-        { expectedUpdatedAt: base.updatedAt },
-      );
+      const save = () => saveDocument({ ...base, title: titleFor(base, text), markdown: text }, { expectedUpdatedAt: base.updatedAt });
+      const saved = await save().catch((error: unknown) => {
+        // Another tab renamed or trashed it: the text is still the one this draft was typed on.
+        if (!(error instanceof DocumentConflictError) || error.current.markdown !== base.markdown) throw error;
+        base = error.current;
+        return save();
+      });
       adoptSaved(saved);
       settleJournal(saved.id, text);
-      const history = await recordDocumentVersion(saved.id, base.markdown, saved.updatedAt);
+      const history = await recordDocumentVersion(saved.id, base.markdown, saved.updatedAt, {
+        force: removesMuchText(base.markdown, text),
+      });
       if (draftRef.current.document?.id === saved.id) setVersions(history);
       setSaveState("saved");
       return saved;
@@ -248,23 +278,13 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
     lastEditRef.current = Date.now();
     draftRef.current.markdown = text;
     setMarkdown(text);
-    let document = draftRef.current.document;
-    if (!document) {
-      if (!text) return;
-      // Nothing was open, so the text needs a document to be saved in.
-      const created = createDocumentRecord();
-      document = created;
-      draftRef.current.document = created;
-      setDocuments((current) => [created, ...current]);
-      setActiveId(created.id);
-      storeNewDocument(created);
-    }
-    if (document.title !== UNTITLED) return;
-    const title = getDocumentTitle(text);
-    if (title === document.title) return;
-    const titled = { ...document, title };
-    draftRef.current.document = titled;
-    setDocuments((current) => current.map((item) => (item.id === titled.id ? { ...item, title } : item)));
+    if (draftRef.current.document || !text) return;
+    // Nothing was open, so the text needs a document to be saved in.
+    const created = createDocumentRecord();
+    draftRef.current.document = created;
+    setDocuments((current) => [created, ...current]);
+    setActiveId(created.id);
+    storeNewDocument(created);
   }, [readyRef, saveInBackground, storeNewDocument]);
 
   /**
@@ -290,20 +310,19 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
         return;
       }
       const clean = !isDirty(draft);
-      draft.document = { ...stored, title: stored.title === UNTITLED ? local.title : stored.title };
+      draft.document = stored;
       if (clean && stored.markdown !== draft.markdown) replaceText(stored.markdown);
     }),
     [enqueue, openInEditor, replaceText],
   );
 
   const renameDocumentTo = useCallback(async (document: DocumentRecord, title: string) => {
-    let current: DocumentRecord | null | undefined = document;
-    if (draftRef.current.document?.id === document.id) current = await persistActiveDraft();
-    if (!current) return false;
-    const target = current;
-    adoptSaved(await enqueue(() => saveDocument({ ...newestRecord(target), title })));
+    if (draftRef.current.document?.id === document.id && !(await persistActiveDraft())) return false;
+    const renamed = await enqueue(() => renameDocument(document.id, title));
+    if (renamed) adoptSaved(renamed);
+    await refreshDocuments();
     return true;
-  }, [adoptSaved, enqueue, newestRecord, persistActiveDraft]);
+  }, [adoptSaved, enqueue, persistActiveDraft, refreshDocuments]);
 
   /** The document to show once `id` is gone. */
   const nextDocument = useCallback(
@@ -324,6 +343,7 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
     const restored = await enqueue(() => restoreDocument(id));
     if (restored) adoptSaved(restored);
     await refreshDocuments();
+    return restored;
   }, [adoptSaved, enqueue, refreshDocuments]);
 
   const deleteDocument = useCallback(async (id: string) => {
@@ -345,7 +365,7 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
     const base = newestRecord(document);
     const saved = await saveDocument({
       ...base,
-      title: base.title === UNTITLED ? getDocumentTitle(text) : base.title,
+      title: titleFor(base, text),
       markdown: text,
       assetIds: [...base.assetIds, ...files.map((file) => file.id)],
     });
@@ -412,7 +432,7 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
       const saving = savingRef.current;
       return writeDraftJournal(unsaved.map(({ document, markdown: text }) => ({
         documentId: document.id,
-        title: document.title,
+        title: titleFor(document, text),
         markdown: text,
         baseUpdatedAt: newestRecord(document).updatedAt,
         savingFingerprint: saving?.documentId === document.id ? draftFingerprint(saving.markdown) : undefined,
@@ -426,7 +446,7 @@ export function useDocumentDrafts({ ready, readyRef, notify }: UseDocumentDrafts
       if (document.visibilityState === "hidden") flush();
     };
     const warnIfUnsaved = (event: BeforeUnloadEvent) => {
-      if (!noteUnsaved()) event.preventDefault();
+      if (!noteUnsaved() || hasUnstoredChanges()) event.preventDefault();
     };
     window.addEventListener("beforeunload", warnIfUnsaved);
     window.addEventListener("pagehide", flush);

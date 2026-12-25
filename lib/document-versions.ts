@@ -1,8 +1,22 @@
 import type { DocumentVersion } from "@/lib/workspace/types";
 
-export const MAX_DOCUMENT_VERSIONS = 20;
 export const DOCUMENT_VERSION_INTERVAL_MS = 2 * 60 * 1000;
-const ANCIENT_VERSION_MS = 12 * 60 * 60 * 1000;
+export const MAX_DOCUMENT_VERSIONS = 100;
+/** Long documents keep fewer versions, but never fewer than this many. */
+const MIN_DOCUMENT_VERSIONS = 10;
+const MAX_VERSION_CHARACTERS = 20_000_000;
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+/** The older a version, the wider the gap to the next one that is kept. */
+const THINNING = [
+  { until: HOUR, gap: 0 },
+  { until: 6 * HOUR, gap: 20 * MINUTE },
+  { until: 3 * DAY, gap: 3 * HOUR },
+  { until: 30 * DAY, gap: DAY },
+  { until: Number.POSITIVE_INFINITY, gap: 7 * DAY },
+];
 
 export function nextDocumentVersions(
   existing: readonly DocumentVersion[],
@@ -14,27 +28,46 @@ export function nextDocumentVersions(
   const newest = existing[0];
   if (newest?.markdown === next.markdown) return existing;
   if (!options?.force && newest && next.savedAt - newest.savedAt < DOCUMENT_VERSION_INTERVAL_MS) return existing;
+  return thinVersions([next, ...existing.filter((version) => version.id !== next.id)], now);
+}
 
-  const combined = [next, ...existing.filter((version) => version.id !== next.id)];
-  if (combined.length <= MAX_DOCUMENT_VERSIONS) return combined;
+/** Keeps every recent version and fewer the older they get, so the list reaches back for months. */
+function thinVersions(versions: readonly DocumentVersion[], now: number) {
+  const slots = new Set<string>();
+  let characters = 0;
+  const kept: DocumentVersion[] = [];
+  for (const version of versions) {
+    const age = now - version.savedAt;
+    const step = THINNING.find(({ until }) => age < until) ?? THINNING[THINNING.length - 1];
+    if (step.gap) {
+      const slot = `${step.gap}:${Math.floor(version.savedAt / step.gap)}`;
+      if (slots.has(slot)) continue;
+      slots.add(slot);
+    }
+    characters += version.markdown.length;
+    if (kept.length >= MAX_DOCUMENT_VERSIONS || (kept.length >= MIN_DOCUMENT_VERSIONS && characters > MAX_VERSION_CHARACTERS)) break;
+    kept.push(version);
+  }
+  return kept;
+}
 
-  const ancient = [...combined].reverse().find((version) => version.id !== next.id && now - version.savedAt >= ANCIENT_VERSION_MS);
-  if (!ancient) return combined.slice(0, MAX_DOCUMENT_VERSIONS);
-  const recent = combined.filter((version) => version.id !== ancient.id).slice(0, MAX_DOCUMENT_VERSIONS - 1);
-  return [...recent, ancient];
+/** True when an edit removed so much that the text before it deserves its own version. */
+export function removesMuchText(before: string, after: string) {
+  return before.length - after.length > Math.max(200, before.length * 0.2);
 }
 
 export function versionTimeLabel(savedAt: number, now = Date.now()) {
   const difference = Math.max(0, now - savedAt);
   if (difference < 60_000) return "Just now";
-  if (difference < 3_600_000) {
+  if (difference < HOUR) {
     const minutes = Math.floor(difference / 60_000);
     return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
   }
-  if (difference < 86_400_000) {
-    const hours = Math.floor(difference / 3_600_000);
-    return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  }
-  if (difference < 2 * 86_400_000) return "Yesterday";
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(savedAt);
+  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(savedAt);
+  const startOfToday = new Date(now).setHours(0, 0, 0, 0);
+  if (savedAt >= startOfToday) return `Today, ${time}`;
+  if (savedAt >= new Date(startOfToday - 1).setHours(0, 0, 0, 0)) return `Yesterday, ${time}`;
+  const sameYear = new Date(savedAt).getFullYear() === new Date(now).getFullYear();
+  const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) }).format(savedAt);
+  return `${date}, ${time}`;
 }

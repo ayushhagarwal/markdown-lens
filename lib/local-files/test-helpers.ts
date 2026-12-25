@@ -1,6 +1,6 @@
 // Plain-object stand-ins for File System Access handles, shared by the tests.
 
-export type MockFile = { text: string; lastModified: number };
+export type MockFile = { text: string; lastModified: number; /** Contents that are not UTF-8. */ bytes?: Uint8Array };
 
 export type MockFileHandleOptions = {
   /** Entry identity used by `isSameEntry`. Defaults to the name. */
@@ -33,7 +33,8 @@ export function mockFileHandle(name: string, file: MockFile, options: MockFileHa
       if (state.permission !== "granted") throw domError("NotAllowedError");
       if (state.missing) throw domError("NotFoundError");
       const { text, lastModified } = state.file;
-      return { name, lastModified, size: new TextEncoder().encode(text).length, text: async () => text };
+      const bytes = state.file.bytes ?? new TextEncoder().encode(text);
+      return { name, lastModified, size: bytes.length, arrayBuffer: async () => bytes.slice().buffer };
     },
     async createWritable() {
       if (state.permission !== "granted") throw domError("NotAllowedError");

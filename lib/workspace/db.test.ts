@@ -20,11 +20,12 @@ import {
   permanentlyDeleteDocument,
   putAssets,
   recordDocumentVersion,
+  renameDocument,
   restoreDocument,
   saveDocument,
   subscribeToWorkspaceChanges,
 } from "@/lib/workspace/db";
-import { createDocumentRecord, type WorkspaceBackup } from "@/lib/workspace/types";
+import { createDocumentRecord, type DocumentRecord, type WorkspaceBackup } from "@/lib/workspace/types";
 
 const DATABASE_NAME = "markdown-lens-workspace";
 
@@ -166,47 +167,44 @@ describe("IndexedDB workspace", () => {
     expect(await getDocument(malformed.id)).toBeUndefined();
   });
 
-  test("rejects document and asset ID collisions without overwriting local records", async () => {
-    const local = createDocumentRecord({ title: "Local original", markdown: "keep me" });
-    await addDocument(local);
-    const collidingDocument = { ...local, title: "Attacker replacement", markdown: "replace me" };
-
-    await expect(
-      importWorkspace({
-        format: "markdown-lens-workspace",
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        documents: [collidingDocument],
-        assets: [],
-      }),
-    ).rejects.toThrow("already exist");
-    expect(await getDocument(local.id)).toMatchObject({
-      title: "Local original",
-      markdown: "keep me",
+  test("merges a backup into a workspace that still has some of its documents", async () => {
+    const backup = (documents: DocumentRecord[], assets: unknown[] = []) => ({
+      format: "markdown-lens-workspace",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      documents,
+      assets,
     });
+    const image = { name: "a.png", mimeType: "image/png", dataUrl: "data:image/png;base64,aGVsbG8=" };
+    const same = await addDocument(createDocumentRecord({ title: "Same", markdown: "same" }));
+    const changed = await addDocument(createDocumentRecord({ title: "Changed", markdown: "new text" }));
+    const trashed = await addDocument(createDocumentRecord({ title: "Trashed", markdown: "bin" }));
+    await moveDocumentToTrash(trashed.id);
+    await putAssets([{ id: "taken", documentId: changed.id, name: "a.png", mimeType: "image/png", blob: new Blob(["x"]) }]);
+    const missing = { ...createDocumentRecord({ title: "Missing", markdown: "gone" }), assetIds: ["taken-too"] };
+    const contents = backup(
+      [same, { ...changed, markdown: "old text", assetIds: ["taken"] }, trashed, missing],
+      [{ ...image, id: "taken", documentId: changed.id }, { ...image, id: "taken-too", documentId: missing.id }],
+    );
 
-    const incomingOwner = {
-      ...createDocumentRecord({ title: "Incoming owner", markdown: "asset collision" }),
-      assetIds: ["asset-imported"],
-    };
-    await expect(
-      importWorkspace({
-        format: "markdown-lens-workspace",
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        documents: [incomingOwner],
-        assets: [
-          {
-            id: "asset-imported",
-            documentId: incomingOwner.id,
-            name: "replacement.txt",
-            mimeType: "image/png",
-            dataUrl: "data:image/png;base64,YmFk",
-          },
-        ],
-      }),
-    ).rejects.toThrow("already exist");
-    expect(await getDocument(incomingOwner.id)).toBeUndefined();
+    expect(await importWorkspace(contents)).toEqual({ restored: 2, copied: 1, unchanged: 1 });
+    expect((await getDocument(changed.id))?.markdown).toBe("new text");
+    expect((await getDocument(trashed.id))?.deletedAt).toBeUndefined();
+    expect(await getDocument(missing.id)).toMatchObject({ markdown: "gone", assetIds: ["taken-too"] });
+    const copy = (await listDocuments()).find((document) => document.title === "Changed (from backup)");
+    expect(copy?.markdown).toBe("old text");
+    expect(copy?.assetIds).not.toEqual(["taken"]);
+    expect(await getDocumentAssets(copy!.id, copy!.assetIds)).toHaveLength(1);
+
+    // The same backup again adds nothing.
+    expect(await importWorkspace(contents)).toEqual({ restored: 0, copied: 0, unchanged: 4 });
+  });
+
+  test("renaming keeps text another tab saved since", async () => {
+    const original = await addDocument(createDocumentRecord({ title: "Old name", markdown: "first" }));
+    await saveDocument({ ...original, markdown: "first and more" });
+    await renameDocument(original.id, "New name");
+    expect(await getDocument(original.id)).toMatchObject({ title: "New name", markdown: "first and more" });
   });
 
   test("rejects dangling, unlisted, and cross-workspace asset relationships", async () => {
@@ -386,6 +384,41 @@ test("falls back to a usable in-memory workspace when IndexedDB is blocked", asy
     });
     vi.resetModules();
   }
+});
+
+test("recovers from failed writes, and stores what the session kept in memory", async () => {
+  vi.resetModules();
+  const db = await import("@/lib/workspace/db");
+  await db.initializeWorkspace();
+  const statuses: string[] = [];
+  db.subscribeToWorkspaceStorage((status) => statuses.push(status.mode));
+  const document = await db.addDocument(createDocumentRecord({ title: "Draft", markdown: "one" }));
+
+  // One failure is retried on a new connection.
+  const put = vi.spyOn(IDBObjectStore.prototype, "put");
+  put.mockImplementationOnce(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  const second = await db.saveDocument({ ...document, markdown: "two" });
+  expect(statuses).toEqual(["persistent"]);
+
+  // Lasting failures move the session to memory, with everything still listed.
+  put.mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  await db.saveDocument({ ...second, markdown: "three" });
+  expect(statuses).toEqual(["persistent", "memory"]);
+  expect((await db.getDocument(document.id))?.markdown).toBe("three");
+  expect(db.hasUnstoredChanges()).toBe(true);
+  expect(await db.retryPersistentStorage()).toBe(false);
+
+  put.mockRestore();
+  expect(await db.retryPersistentStorage()).toBe(true);
+  expect(statuses).toEqual(["persistent", "memory", "persistent"]);
+  expect(db.hasUnstoredChanges()).toBe(false);
+  expect((await db.getDocument(document.id))?.markdown).toBe("three");
+  await db.closeWorkspaceDatabase();
+  vi.resetModules();
 });
 
 describe("saving from more than one tab", () => {

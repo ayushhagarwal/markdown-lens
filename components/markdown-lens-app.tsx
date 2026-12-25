@@ -61,7 +61,7 @@ import { documentListEmptyState } from "@/lib/document-list";
 import { documentMatchSnippet } from "@/lib/document-search";
 import { applyTheme, type Theme } from "@/lib/apply-theme";
 import { filterCommands } from "@/lib/command-search";
-import { DOCUMENT_VERSION_INTERVAL_MS, MAX_DOCUMENT_VERSIONS, versionTimeLabel } from "@/lib/document-versions";
+import { DOCUMENT_VERSION_INTERVAL_MS, versionTimeLabel } from "@/lib/document-versions";
 import { activeHeadingId, pairedScrollOffset } from "@/lib/scroll-sync";
 import { addPendingImports, consumePendingExample, consumePendingImports } from "@/lib/pending-import";
 import { createSamplePdfFile } from "@/lib/sample-pdf";
@@ -88,6 +88,7 @@ import {
   addDocument,
   duplicateDocument,
   getDocumentAssets,
+  describeWorkspaceImport,
   importWorkspace,
   initializeWorkspace,
   listDocumentVersions,
@@ -110,6 +111,7 @@ import {
   getDocumentStats,
   toFileName,
 } from "@/lib/editor-utils";
+import { countWordsBounded } from "@/lib/markdown-limits";
 import { converterCapabilities } from "@/lib/converters/registry";
 import type { ConversionResult } from "@/lib/converters/types";
 import { assessShareLink } from "@/lib/share-state";
@@ -495,9 +497,17 @@ export function MarkdownLensApp() {
   });
 
   useEffect(() => {
+    let wasInMemory = false;
     const unsubscribe = subscribeToWorkspaceStorage((status) => {
       setWorkspaceStorage(status);
-      if (status.mode === "memory") setStorageWarningDismissed(false);
+      if (status.mode === "memory") {
+        setStorageWarningDismissed(false);
+        wasInMemory = true;
+      } else if (wasInMemory) {
+        wasInMemory = false;
+        void refreshDocuments();
+        setNotice({ message: "Browser storage is working again. Your changes are saved on this device.", tone: "success" });
+      }
     });
     const storedRatio = Number(readLocalPreference(SPLIT_KEY));
     // eslint-disable-next-line react-hooks/set-state-in-effect -- saved preferences, known only in the browser
@@ -547,7 +557,7 @@ export function MarkdownLensApp() {
       cancelled = true;
       unsubscribe();
     };
-  }, [openInEditor, receiveShareFragment, setDocuments]);
+  }, [openInEditor, receiveShareFragment, refreshDocuments, setDocuments]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- known only in the browser
@@ -755,8 +765,19 @@ export function MarkdownLensApp() {
   }, [renameDocumentTo, renameTarget, renameValue]);
 
   const removeDocument = useCallback(async (document: DocumentRecord) => {
-    if (await trashDocument(document.id)) setNotice({ message: `“${document.title}” moved to Trash.`, tone: "info" });
-  }, [trashDocument]);
+    const wasOpen = document.id === activeId;
+    if (!(await trashDocument(document.id))) return;
+    setNotice({
+      message: `“${document.title}” moved to Trash.`,
+      tone: "info",
+      actionLabel: "Undo",
+      onAction: () => {
+        void untrashDocument(document.id).then((restored) => {
+          if (restored && wasOpen) openInEditor(restored);
+        });
+      },
+    });
+  }, [activeId, openInEditor, trashDocument, untrashDocument]);
 
   const restoreFromTrash = useCallback(async (document: DocumentRecord) => {
     await untrashDocument(document.id);
@@ -1018,9 +1039,9 @@ export function MarkdownLensApp() {
   async function restoreWorkspace(file: File) {
     try {
       const backup = await parseWorkspaceBackupFile(file);
-      await importWorkspace(backup);
+      const result = await importWorkspace(backup);
       await refreshDocuments();
-      setNotice({ message: "Workspace backup restored locally.", tone: "success" });
+      setNotice({ message: describeWorkspaceImport(result), tone: "success" });
     } catch (error) {
       setNotice({ message: error instanceof Error ? error.message : "The workspace backup could not be restored.", tone: "error" });
     }
@@ -2132,14 +2153,19 @@ function DocumentRow({ document, query, active, trashed, onSelect, onRename, onD
 function VersionsDialog({ versions, onRestore, onCompare, onClose }: { versions: readonly DocumentVersion[]; onRestore: (version: DocumentVersion) => void; onCompare: (version: DocumentVersion) => void; onClose: () => void }) {
   return (
     <DialogShell onClose={onClose} labelledBy="versions-title" className="max-w-md p-6">
-      <DialogHeader titleId="versions-title" title="Local versions" description={`A snapshot is kept at most every ${DOCUMENT_VERSION_INTERVAL_MS / 60_000} minutes while you edit. The last ${MAX_DOCUMENT_VERSIONS} stay on this device.`} closeLabel="Close local versions" onClose={onClose} />
+      <DialogHeader titleId="versions-title" title="Local versions" description={`A snapshot is kept at most every ${DOCUMENT_VERSION_INTERVAL_MS / 60_000} minutes while you edit, and before large deletions. Older ones are thinned out. All stay on this device.`} closeLabel="Close local versions" onClose={onClose} />
       {versions.length ? (
         <ul className="mt-5 max-h-64 space-y-1.5 overflow-y-auto rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" aria-label="Saved versions" tabIndex={0}>
           {versions.map((version) => {
             const label = versionTimeLabel(version.savedAt);
             return (
               <li key={version.id} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface py-1 pl-3.5 pr-1">
-                <span className="flex items-center gap-2 text-sm"><History aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />{label}</span>
+                <span className="flex items-center gap-2 text-sm"><History aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span>
+                    {label}
+                    <span className="block text-[11px] text-muted-foreground">{countWordsBounded(version.markdown).toLocaleString()} words</span>
+                  </span>
+                </span>
                 <span className="flex items-center">
                   <button type="button" onClick={() => onCompare(version)} aria-label={`Compare ${label} with the current draft`} className={cn("inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", focusRing)}><GitCompareArrows aria-hidden="true" className="h-3.5 w-3.5" />Compare</button>
                   <button type="button" onClick={() => onRestore(version)} className={cn("min-h-11 rounded-lg px-3 text-xs font-semibold text-accent transition-colors hover:bg-accent-soft", focusRing)}>Restore {label}</button>

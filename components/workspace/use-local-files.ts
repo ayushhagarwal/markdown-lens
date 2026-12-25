@@ -197,6 +197,9 @@ export function useLocalFiles({
     });
     await showDocument(document, true);
     setLink(await linkDocument(document.id, handle, contents, folderPath ? { folderPath } : undefined));
+    if (contents.encoding) {
+      notify({ message: `“${contents.name}” is not UTF-8 (${contents.encoding}). Check that its accented characters look right; saving will convert it to UTF-8.`, tone: "info" });
+    }
   }, [notify, persistActiveDraft, setLink, showDocument]);
 
   const openFiles = useCallback(async () => {
