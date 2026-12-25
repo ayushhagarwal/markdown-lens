@@ -16,7 +16,38 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A squash merge puts code on main that its pull request already tested. Skip the repeat
+  # only when the files are identical and that CI run passed; any doubt runs everything.
+  gate:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - id: check
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          head=$(gh api "$repo/commits/$GITHUB_SHA/pulls" --jq '.[0].head.sha // empty')
+          [ -n "$head" ] || exit 0
+          merged=$(gh api "$repo/commits/$GITHUB_SHA" --jq .commit.tree.sha)
+          tested=$(gh api "$repo/commits/$head" --jq .commit.tree.sha)
+          passed=$(gh api "$repo/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&status=success" --jq .total_count)
+          if [ -n "$merged" ] && [ "$merged" = "$tested" ] && [ "$passed" -gt 0 ]; then
+            echo "Already tested in $head"
+            echo "tested=true" >> "$GITHUB_OUTPUT"
+          fi
+
   quality:
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -36,6 +67,8 @@ jobs:
       - run: npm run build
 
   browser:
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
