@@ -1,3 +1,4 @@
+// @vitest-environment node
 import katex from "katex";
 import { describe, expect, test } from "vitest";
 import { EquationPlaceholders, ommlToLatex } from "@/lib/converters/omml";

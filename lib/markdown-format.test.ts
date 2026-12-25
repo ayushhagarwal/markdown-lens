@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { displayWidth, formatMarkdown } from "@/lib/markdown-format";
 import { applyLintFixes } from "@/lib/lint-test-helpers";
