@@ -2,6 +2,12 @@
 
 All notable Markdown Lens changes are documented here.
 
+## v2.5.1 - 2026-12-25
+
+### Fixed
+
+- Text typed right after permanently deleting a document goes into the editor. Focus could jump to the document list a moment after the dialog closed.
+
 ## v2.5.0 - 2026-12-25
 
 Fixes for lost and overwritten text, safer backups, formatting shortcuts and a better fit on small screens.
