@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, test } from "vitest";
 import {
   buildSideBySideRows,
@@ -222,6 +223,12 @@ describe("formatUnifiedPatch", () => {
   });
 });
 
+/** CPU milliseconds used by this process, so a busy machine can't fail the budgets below. */
+function cpuTime() {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+}
+
 describe("performance", () => {
   test("diffs two 10,000-line texts with scattered edits quickly", () => {
     const before = Array.from({ length: 10_000 }, (_, index) => `Line ${index}: lorem ipsum dolor sit amet ${index % 97}`);
@@ -229,10 +236,10 @@ describe("performance", () => {
     for (let index = 50; index < after.length; index += 211) after[index] = `${after[index]} edited`;
     for (let index = 9_000; index > 0; index -= 997) after.splice(index, 0, `inserted near ${index}`);
     for (let index = 7_000; index > 0; index -= 1_499) after.splice(index, 1);
-    const started = performance.now();
+    const started = cpuTime();
     const hunks = diffLines(before.join("\n"), after.join("\n"));
     buildSideBySideRows(hunks);
-    const elapsed = performance.now() - started;
+    const elapsed = cpuTime() - started;
     const stats = diffStats(hunks);
     expect(stats.additions).toBeGreaterThan(40);
     expect(stats.deletions).toBeGreaterThan(40);
@@ -243,11 +250,11 @@ describe("performance", () => {
   test("stays fast on two unrelated large texts", () => {
     const before = Array.from({ length: 20_000 }, (_, index) => `before ${index}`).join("\n");
     const after = Array.from({ length: 20_000 }, (_, index) => `after ${index}`).join("\n");
-    const started = performance.now();
+    const started = cpuTime();
     const stats = diffStats(diffLines(before, after));
     // ~250 ms alone; the budget leaves room for a fully parallel test run while still
     // catching a quadratic regression, which takes many seconds at 20,000 lines.
-    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(cpuTime() - started).toBeLessThan(2_000);
     expect(stats).toMatchObject({ additions: 20_000, deletions: 20_000 });
   });
 });

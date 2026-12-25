@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, test } from "vitest";
 import { DOCUMENT_VERSION_INTERVAL_MS, MAX_DOCUMENT_VERSIONS, nextDocumentVersions, versionTimeLabel } from "@/lib/document-versions";
 import type { DocumentVersion } from "@/lib/workspace/types";

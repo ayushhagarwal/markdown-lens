@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, test } from "vitest";
 import { conversionReportFacts, conversionWarnings } from "@/lib/conversion-report";
 import type { ConversionReport } from "@/lib/workspace/types";
