@@ -45,6 +45,44 @@ describe("mermaid preview security", () => {
     expect(() => assertMermaidDiagramSafe(rewritten)).not.toThrow();
   });
 
+  test("removes only the address, not the text around it", () => {
+    for (const [source, expected] of [
+      ["sequenceDiagram\nA->>B: GET https://api.example.com/v1\nB-->>A: 200", "sequenceDiagram\nA->>B: GET #\nB-->>A: 200"],
+      ["sequenceDiagram\nA->>B: see http://example.com/a for details\nB->>A: ok", "sequenceDiagram\nA->>B: see # for details\nB->>A: ok"],
+      ['flowchart LR\nA["Open https://example.com/a, then sign in."] --> B', 'flowchart LR\nA["Open #, then sign in."] --> B'],
+      ["sequenceDiagram\nA->>B: https://\nB->>A: ok", "sequenceDiagram\nA->>B: #\nB->>A: ok"],
+    ]) {
+      expect(stripMermaidRemoteResources(source)).toBe(expected);
+    }
+  });
+
+  test("keeps backslashes and comments in labels", () => {
+    const source = String.raw`flowchart LR
+A["C:\data\files"] --> B["one\ntwo"]
+B --> C["src/*.ts and lib/*.ts"]
+C --> D["a /* b */ c"]`;
+    expect(stripMermaidRemoteResources(source)).toBe(source);
+    expect(stripMermaidRemoteResources(`${source}\nD --> E["https://example.com/x"]`)).toBe(`${source}\nD --> E["#"]`);
+  });
+
+  test("still finds addresses hidden behind escapes", () => {
+    for (const source of [
+      String.raw`flowchart LR
+A --> B
+style A fill:\75rl(https://attacker.invalid/a.png)`,
+      String.raw`flowchart LR
+A["\68ttps://attacker.invalid/a.png"] --> B`,
+      String.raw`flowchart LR
+A["https:\2f\2f attacker.invalid/a.png"] --> B`,
+      "flowchart LR\nA[\"&#60;img src='&#104;ttps:&#47;&#47;attacker.invalid/a.png'>\"] --> B",
+      "flowchart LR\nA[\"ht/**/tps:/**///attacker.invalid/a.png\"] --> B",
+    ]) {
+      const rewritten = stripMermaidRemoteResources(source);
+      expect(rewritten).not.toMatch(/attacker\.invalid|url\s*\(|<img/i);
+      expect(rewritten).toContain("--> B");
+    }
+  });
+
   test("rejects font style statements that reference url()", () => {
     expect(() =>
       assertMermaidDiagramSafe(`${diagram}\nstyle A font-family:url(https://attacker.invalid/a.woff)`),

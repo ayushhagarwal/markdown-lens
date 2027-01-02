@@ -65,6 +65,7 @@ import { DOCUMENT_VERSION_INTERVAL_MS, versionTimeLabel } from "@/lib/document-v
 import { activeHeadingId, pairedScrollOffset } from "@/lib/scroll-sync";
 import { addPendingImports, consumePendingExample, consumePendingImports } from "@/lib/pending-import";
 import { createSamplePdfFile } from "@/lib/sample-pdf";
+import { isRelativeLink } from "@/lib/relative-link";
 import { cn } from "@/lib/utils";
 import { BrandIcon } from "@/components/brand-icon";
 import { GithubIcon } from "@/components/github-icon";
@@ -854,7 +855,7 @@ export function MarkdownLensApp() {
     }
   }, []);
 
-  const { jobs, ocrTarget, importFiles, answerOcr, cancelJob, clearFinishedJobs } = useImports({
+  const { jobs, ocrPrompt, importFiles, cancelJob, clearFinishedJobs } = useImports({
     readyRef,
     refreshDocuments,
     openDocument: openImportedDocument,
@@ -1161,7 +1162,15 @@ export function MarkdownLensApp() {
 
   function handlePreviewClick(event: React.MouseEvent<HTMLElement>) {
     const target = event.target;
-    if (!(target instanceof Element) || target.closest("a, button")) return;
+    if (!(target instanceof Element)) return;
+    const href = target.closest("a")?.getAttribute("href");
+    if (isRelativeLink(href)) {
+      // It would leave the editor for a page of this site that does not exist.
+      event.preventDefault();
+      setNotice({ message: href ? `“${href}” links to another file, so it cannot be opened from the preview.` : "This link has no address yet.", tone: "info" });
+      return;
+    }
+    if (target.closest("a, button")) return;
     const heading = target.closest<HTMLElement>("h1, h2, h3, h4, h5, h6");
     if (!heading?.id) return;
     const line = headings.find((item) => item.id === heading.id)?.line;
@@ -1969,7 +1978,7 @@ export function MarkdownLensApp() {
       ) : null}
       {renameTarget ? <RenameDialog value={renameValue} onChange={setRenameValue} onSubmit={() => void submitRename()} onClose={() => setRenameTarget(null)} /> : null}
       {deleteTarget ? <ConfirmDialog title="Delete document permanently?" message={`“${deleteTarget.title}” cannot be recovered after deletion.`} confirmLabel="Delete permanently" onConfirm={() => void confirmDeleteForever()} onClose={() => setDeleteTarget(null)} /> : null}
-      {ocrTarget ? <OcrDialog message={ocrTarget.message} onAnswer={answerOcr} /> : null}
+      {ocrPrompt ? <OcrDialog key={ocrPrompt.id} message={ocrPrompt.message} onAnswer={ocrPrompt.answer} /> : null}
     </div>
   );
 }

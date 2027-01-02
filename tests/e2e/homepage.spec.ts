@@ -321,3 +321,19 @@ test("mobile navigation and preview tabs respond", async ({ page }, testInfo) =>
     await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Convert a file" })).toHaveAttribute("href", "/");
   }
 });
+
+test("the theme button works when the browser blocks site data", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", { get() { throw new DOMException("Blocked", "SecurityError"); } });
+  });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const root = page.locator("html");
+  await expect(root).not.toHaveClass(/dark/);
+  await page.getByRole("button", { name: "Switch to dark mode" }).filter({ visible: true }).first().click();
+  await expect(root).toHaveClass(/dark/);
+  expect(errors).toEqual([]);
+});

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 import { applyTheme, type Theme } from "@/lib/apply-theme";
-
+import { readLocalPreference, writeLocalPreference } from "@/lib/local-preference";
 
 const THEME_KEY = "markdown-lens:theme";
 
@@ -11,7 +11,7 @@ export function ThemeToggle() {
   const [theme, setTheme] = useState<Theme>("dark");
 
   useEffect(() => {
-    const savedTheme = localStorage.getItem(THEME_KEY) as Theme | null;
+    const savedTheme = readLocalPreference(THEME_KEY) as Theme | null;
     const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
     const resolvedTheme = savedTheme ?? (prefersDark ? "dark" : "light");
 
@@ -23,7 +23,7 @@ export function ThemeToggle() {
   function toggleTheme() {
     const nextTheme = theme === "dark" ? "light" : "dark";
     setTheme(nextTheme);
-    localStorage.setItem(THEME_KEY, nextTheme);
+    writeLocalPreference(THEME_KEY, nextTheme);
     applyTheme(nextTheme);
   }
 

@@ -23,6 +23,9 @@ export type ImportJob = {
   failure?: "unsupported" | "retryable" | "final";
 };
 
+/** A question about one file. Files added while one is open wait for their turn. */
+type OcrPrompt = { id: string; message: string; answer: (useOcr: boolean) => void };
+
 /** Callbacks must be stable: `importFiles` keeps one identity across renders. */
 type UseImportsOptions = {
   /** False until the workspace has loaded; files that arrive earlier wait. */
@@ -37,9 +40,8 @@ type UseImportsOptions = {
 /** Converts files into workspace documents one at a time, tracking a job for each. */
 export function useImports({ readyRef, refreshDocuments, openDocument, onConverted, notify }: UseImportsOptions) {
   const [jobs, setJobs] = useState<ImportJob[]>([]);
-  const [ocrTarget, setOcrTarget] = useState<{ file: File; message: string } | null>(null);
+  const [ocrPrompts, setOcrPrompts] = useState<readonly OcrPrompt[]>([]);
   const abortControllers = useRef(new Map<string, AbortController>());
-  const ocrResolution = useRef<((useOcr: boolean) => void) | null>(null);
 
   const importFiles = useCallback(async (files: File[]) => {
     if (!readyRef.current) {
@@ -58,17 +60,18 @@ export function useImports({ readyRef, refreshDocuments, openDocument, onConvert
             resolve(false);
             return;
           }
-          const onAbort = () => {
-            ocrResolution.current = null;
-            setOcrTarget(null);
-            resolve(false);
+          const onAbort = () => prompt.answer(false);
+          const prompt: OcrPrompt = {
+            id,
+            message,
+            answer(value) {
+              controller.signal.removeEventListener("abort", onAbort);
+              setOcrPrompts((current) => current.filter((item) => item !== prompt));
+              resolve(value);
+            },
           };
           controller.signal.addEventListener("abort", onAbort, { once: true });
-          ocrResolution.current = (value) => {
-            controller.signal.removeEventListener("abort", onAbort);
-            resolve(value);
-          };
-          setOcrTarget({ file, message });
+          setOcrPrompts((current) => [...current, prompt]);
         });
         const isImage = file.type.startsWith("image/");
         const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
@@ -135,13 +138,6 @@ export function useImports({ readyRef, refreshDocuments, openDocument, onConvert
     }
   }, [notify, onConverted, openDocument, readyRef, refreshDocuments]);
 
-  // Stable, so the open prompt keeps focus where it is while the app re-renders.
-  const answerOcr = useCallback((useOcr: boolean) => {
-    ocrResolution.current?.(useOcr);
-    ocrResolution.current = null;
-    setOcrTarget(null);
-  }, []);
-
   function cancelJob(id: string) {
     abortControllers.current.get(id)?.abort();
   }
@@ -150,7 +146,7 @@ export function useImports({ readyRef, refreshDocuments, openDocument, onConvert
     setJobs((current) => current.filter((job) => job.state === "running" || job.state === "queued"));
   }
 
-  return { jobs, ocrTarget, importFiles, answerOcr, cancelJob, clearFinishedJobs };
+  return { jobs, ocrPrompt: ocrPrompts.at(0), importFiles, cancelJob, clearFinishedJobs };
 }
 
 /** Saves one conversion as a new workspace document, with its images. */

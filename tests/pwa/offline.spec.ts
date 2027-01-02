@@ -73,6 +73,17 @@ test("production editor and core rendering work offline without caching user Mar
   });
   expect(cachedUrls.some((url) => url.includes("pwaUserDocumentSecret"))).toBe(false);
 
+  // The other diagram types download in the background.
+  const cachedCount = () => page.evaluate(async () => {
+    const names = (await caches.keys()).filter((name) => name.startsWith("markdown-lens-"));
+    return (await Promise.all(names.map(async (name) => (await (await caches.open(name)).keys()).length))).reduce((sum, count) => sum + count, 0);
+  });
+  await expect(async () => {
+    const before = await cachedCount();
+    await page.waitForTimeout(1_500);
+    expect(await cachedCount()).toBe(before);
+  }).toPass();
+
   await context.setOffline(true);
   await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -88,6 +99,22 @@ test("production editor and core rendering work offline without caching user Mar
   await expect(page.locator(".markdown-body .hljs")).toBeVisible();
   await expect(page.locator(".markdown-body .katex")).toBeVisible();
   await expect(page.locator(".markdown-body svg").last()).toBeVisible();
+
+  // So are all diagram types. None was drawn online: diagrams wait until asked for.
+  await page.getByRole("button", { name: "Always render" }).click();
+  await expect(page.locator(".markdown-body svg").filter({ hasText: "Cached" })).toBeVisible();
+  for (const [code, label] of [
+    ["sequenceDiagram\n  Ann->>Bob: Hello offline", "Hello offline"],
+    ["gantt\n  dateFormat YYYY-MM-DD\n  section Work\n  Offline task :a1, 2026-01-01, 5d", "Offline task"],
+    ["stateDiagram-v2\n  [*] --> Drafted", "Drafted"],
+    ['pie title Offline share\n  "One" : 5\n  "Two" : 3', "Offline share"],
+    ["mindmap\n  root((Offline map))\n    Branch", "Offline map"],
+    ["---\nconfig:\n  layout: swimlane\n  theme: forest\n---\nflowchart LR\n  Laned --> Out", "Laned"],
+    ["flowchart LR\n  mermaid inner {\n    flowchart LR\n      Nested --> Inside\n  }\n  inner --> Out", "Nested"],
+  ]) {
+    await page.locator('.cm-content[contenteditable="true"]:visible').fill(`\`\`\`mermaid\n${code}\n\`\`\``);
+    await expect(page.locator(".markdown-body svg").filter({ hasText: label }).first()).toBeVisible();
+  }
 
   // Dialogs that were never opened online are cached too.
   for (const [command, dialog] of [
