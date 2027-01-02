@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CheckCircle2, CircleSlash, Download, FileStack, FolderOpen, Loader2, TriangleAlert, X } from "lucide-react";
-import { DialogShell, dialogCancelButton, dialogConfirmButton } from "@/components/workspace/dialog-shell";
+import { DialogShell, dialogCancelButton, dialogConfirmButton, dialogDangerButton } from "@/components/workspace/dialog-shell";
 import {
   MAX_BATCH_FILES,
   batchSourcePath,
@@ -62,6 +62,9 @@ export function BatchConvertDialog({
   const [results, setResults] = useState<ConversionResult[]>([]);
   const [added, setAdded] = useState<"no" | "adding" | "yes">("no");
   const [error, setError] = useState("");
+  const [downloaded, setDownloaded] = useState(false);
+  const [confirmingClose, setConfirmingClose] = useState(false);
+  const downloadButton = useRef<HTMLButtonElement>(null);
 
   // React has no prop for folder picking.
   useEffect(() => {
@@ -159,6 +162,16 @@ export function BatchConvertDialog({
     setPhase("done");
   }, [files, settings]);
 
+  // Closing throws the results away, so ask while they are not saved anywhere.
+  const requestClose = () => {
+    if (zip && !downloaded && added !== "yes") setConfirmingClose(true);
+    else onClose();
+  };
+  const keepOpen = () => {
+    setConfirmingClose(false);
+    downloadButton.current?.focus();
+  };
+
   const counts = {
     done: items.filter((item) => item.state === "done").length,
     failed: items.filter((item) => item.state === "failed").length,
@@ -167,8 +180,9 @@ export function BatchConvertDialog({
   const finished = counts.done + counts.failed + counts.skipped;
 
   return (
+    <>
     <DialogShell
-      onClose={onClose}
+      onClose={requestClose}
       labelledBy={titleId}
       describedBy={descriptionId}
       dismissOnBackdrop={phase === "choose"}
@@ -183,7 +197,7 @@ export function BatchConvertDialog({
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={requestClose}
           aria-label="Close batch convert"
           className={cn("-mr-2 -mt-1.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", focusRing)}
         >
@@ -308,7 +322,7 @@ export function BatchConvertDialog({
                   </button>
                 ) : null}
                 {zip ? (
-                  <button type="button" onClick={() => downloadBlob(zip.blob, zip.name)} className={cn(dialogConfirmButton, "gap-2")}>
+                  <button ref={downloadButton} type="button" onClick={() => { downloadBlob(zip.blob, zip.name); setDownloaded(true); }} className={cn(dialogConfirmButton, "gap-2")}>
                     <Download aria-hidden="true" className="h-4 w-4" />
                     Download ZIP ({formatBytes(zip.blob.size)})
                   </button>
@@ -321,6 +335,19 @@ export function BatchConvertDialog({
         </div>
       )}
     </DialogShell>
+    {confirmingClose ? (
+      <DialogShell onClose={keepOpen} role="alertdialog" labelledBy={`${id}-discard-title`} describedBy={`${id}-discard-message`} dismissOnBackdrop={false} className="max-w-md p-6">
+        <h2 id={`${id}-discard-title`} className="text-lg font-semibold tracking-[-0.02em]">Close without downloading?</h2>
+        <p id={`${id}-discard-message`} className="mt-1.5 text-sm leading-6 text-muted-foreground">
+          The converted files have not been downloaded or added to Documents. Closing discards them.
+        </p>
+        <div className="mt-6 flex justify-end gap-2">
+          <button type="button" onClick={keepOpen} className={dialogCancelButton}>Keep open</button>
+          <button type="button" onClick={onClose} className={dialogDangerButton}>Discard</button>
+        </div>
+      </DialogShell>
+    ) : null}
+    </>
   );
 }
 

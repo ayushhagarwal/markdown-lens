@@ -343,3 +343,66 @@ test("a ZIP says which of its files were not opened", async ({ page }) => {
   const files = unzipSync(new Uint8Array(await readFile(await (await downloading).path())));
   expect(strFromU8(files["conversion-report.md"])).toContain("old.doc**: It is not a supported format.");
 });
+
+test("batch convert asks before closing with a ZIP that was not saved", async ({ page }) => {
+  await page.goto("/editor?tool=batch");
+  const dialog = page.getByRole("dialog", { name: "Batch convert to ZIP" });
+  await dialog.getByLabel("Files to batch convert").setInputFiles({ name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("# Notes\n") });
+  await dialog.getByRole("button", { name: "Convert 1 file" }).click();
+  const download = dialog.getByRole("button", { name: /^Download ZIP/ });
+  await expect(download).toBeVisible();
+
+  const confirm = page.getByRole("alertdialog", { name: "Close without downloading?" });
+  await page.keyboard.press("Escape");
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(confirm).toBeHidden();
+  await expect(download).toBeFocused();
+  await dialog.getByRole("button", { name: "Close batch convert" }).click();
+  await confirm.getByRole("button", { name: "Keep open" }).click();
+
+  // Once it is saved there is nothing to lose.
+  const downloading = page.waitForEvent("download");
+  await download.click();
+  await downloading;
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
+test("links to other files keep the editor open", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "desktop split preview");
+  await openEditor(page);
+  await openFile(page, "links.md", "# Links\n\n[other](notes.md) [root](/docs) [empty]() [part](#target)\n\n## Target\n");
+  const preview = page.locator(".markdown-body");
+  const url = page.url();
+  for (const [name, message] of [["other", "“notes.md” links to another file"], ["root", "“/docs” links to another file"], ["empty", "This link has no address yet."]]) {
+    await preview.getByRole("link", { name }).click();
+    await expect(page.getByText(message).filter({ visible: true }).first()).toBeVisible();
+    expect(page.url()).toBe(url);
+  }
+  await preview.getByRole("link", { name: "part" }).click();
+  await expect(page).toHaveURL(/#.*target$/);
+  await expect(editorOf(page)).toContainText("Links");
+});
+
+test("images added while one is asking about OCR each get their own question", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "desktop document rail");
+  await openEditor(page);
+  const buffer = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+  const input = page.getByLabel("Open or convert local documents");
+  const dialog = page.getByRole("alertdialog", { name: "Run local OCR?" });
+  const jobs = page.getByRole("list", { name: "Conversion jobs" }).getByRole("listitem");
+  for (const name of ["first.png", "second.png", "third.png"]) {
+    await input.setInputFiles({ name, mimeType: "image/png", buffer });
+    await expect(jobs.filter({ hasText: name })).toContainText("Queued");
+  }
+  // Cancelling one that is still waiting leaves the open question alone.
+  await jobs.filter({ hasText: "second.png" }).getByRole("button", { name: /^Cancel/, includeHidden: true }).dispatchEvent("click");
+  await expect(jobs.filter({ hasText: "second.png" })).toContainText("cancelled");
+  for (const name of ["first.png", "third.png"]) {
+    await expect(dialog).toContainText(name);
+    await page.keyboard.press("Escape");
+    await expect(jobs.filter({ hasText: name })).not.toContainText("Queued");
+  }
+  await expect(dialog).toBeHidden();
+});

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { preloadMermaid } from "@/lib/mermaid-preload";
 
 export function ServiceWorkerRegister({
   onUpdate,
@@ -58,7 +59,7 @@ export function ServiceWorkerRegister({
           });
         }
         if (!disposed) {
-          await Promise.all([import("mermaid").catch(() => undefined), preloadRef.current()]);
+          await Promise.all([preloadMermaid().catch(() => undefined), preloadRef.current()]);
           const loadedAssets = performance
             .getEntriesByType("resource")
             .map((entry) => entry.name)

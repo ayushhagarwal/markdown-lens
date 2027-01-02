@@ -1,6 +1,7 @@
 import mermaid from "mermaid";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mermaidConfig } from "@/lib/mermaid-config";
+import { preloadMermaid } from "@/lib/mermaid-preload";
 import { paintSankeyFlows } from "@/lib/mermaid-sankey";
 import { sanitizeMermaidSvg, stripMermaidRemoteResources } from "@/lib/mermaid-security";
 import { markedMermaidDiagrams, unmarkedMermaidDiagrams } from "@/tests/fixtures/markdown";
@@ -19,6 +20,22 @@ describe("installed Mermaid output", () => {
       expect(raw).not.toMatch(/url\s*\(|var\(|<style|<foreignObject|marker-(?:start|mid|end)=/i);
       expect(safe).toContain("<svg");
     }
+  });
+
+  it("loads every diagram type and theme ahead of time for offline use", async () => {
+    const preload = vi.spyOn(mermaid, "preload");
+    const prepare = vi.spyOn(mermaid, "prepare");
+    await preloadMermaid();
+    const failed: unknown[] = [];
+    for (const [index, { value }] of preload.mock.results.entries()) {
+      await (value as Promise<void>).catch(() => failed.push(preload.mock.calls[index]?.[0]));
+    }
+    // Mermaid's own error screens, which have nothing to load.
+    expect(failed).toEqual([{ types: ["error"] }, { types: ["---"] }]);
+    expect(preload.mock.calls.length).toBeGreaterThan(30);
+    await expect(prepare.mock.results[0]?.value).resolves.toBeDefined();
+    preload.mockRestore();
+    prepare.mockRestore();
   });
 
   const hostile = {

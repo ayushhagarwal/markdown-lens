@@ -39,10 +39,16 @@ const RESOURCE_TAGS = new Set([
  * mermaid.render mounts a temporary SVG on document.body.
  */
 export function stripMermaidRemoteResources(code: string) {
-  const withoutUrlFunctions = removeUrlReferences(code);
-  const withoutMarkup = removeResourceElements(withoutUrlFunctions);
-  const withoutImages = removeRemoteMarkdownImages(withoutMarkup);
-  return removeRemoteUrls(withoutImages);
+  const stripped = removeRemoteTargets(code);
+  // Decoding escapes changes ordinary labels such as "C:\data", so it is only done when
+  // they hide something.
+  const decoded = decodeCss(stripped);
+  if (!URL_REFERENCE.test(decoded) && removeRemoteTargets(decoded) === decoded) return stripped;
+  return removeRemoteTargets(removeUrlReferences(code));
+}
+
+function removeRemoteTargets(code: string) {
+  return removeRemoteUrls(removeRemoteMarkdownImages(removeResourceElements(code)));
 }
 
 export function assertMermaidDiagramSafe(code: string) {
@@ -401,6 +407,8 @@ function removeRemoteUrls(code: string) {
 }
 
 function matchRemoteScheme(code: string, index: number) {
+  // The space or line break before an address is not part of it.
+  if (isAsciiWhitespace(code[index] ?? "")) return -1;
   const https = matchLoosePrefix(code, index, "https://");
   if (https >= 0) return https;
   const http = matchLoosePrefix(code, index, "http://");
@@ -422,21 +430,13 @@ function matchLoosePrefix(code: string, index: number, prefix: string) {
   return cursor;
 }
 
+/** Where the address ends: at a space, and before punctuation that ends the sentence or statement. */
 function readUrlRemainder(code: string, start: number) {
   let index = start;
-  while (index < code.length) {
-    const character = code[index] ?? "";
-    if (isAsciiWhitespace(character)) {
-      let look = index + 1;
-      while (look < code.length && isAsciiWhitespace(code[look] ?? "")) look += 1;
-      const next = code[look] ?? "";
-      if (!isUrlCharacter(next)) break;
-      index = look;
-      continue;
-    }
-    if (!isUrlCharacter(character)) break;
-    index += 1;
-  }
+  while (code[index] === " " || code[index] === "\t") index += 1;
+  const host = index;
+  while (index < code.length && isUrlCharacter(code[index] ?? "")) index += 1;
+  while (index > host && /[.,;:!?]/.test(code[index - 1] ?? "")) index -= 1;
   return index;
 }
 
